@@ -83,6 +83,7 @@ def main():
     DATA_DIR = './dataset/imagenet-1k-0'
     BATCH_SIZE_PER_GPU = 512 # Adjust this based on your VRAM
     EPOCHS = 10
+    PATIENCE = 5
     LR = 1e-3
 
     # Transforms
@@ -155,6 +156,7 @@ def main():
 
             train_loss += loss.item()
             if rank == 0: pbar.set_postfix(loss=loss.item())
+
         # Validation on pretex task:
         avg_train_loss = train_loss / len(train_loader)
 
@@ -173,28 +175,26 @@ def main():
                 val_loss += loss.item()
 
         avg_val_loss = val_loss / len(val_loader)
-
-        print(f"Epoch [{epoch+1}/{EPOCHS}] "
-                f"Train Loss: {avg_train_loss:.6f} | "
-                f"Val Loss: {avg_val_loss:.6f}")
-
-        # --- Early Stopping & Checkpointing ---
-        if avg_val_loss < best_val_loss:
-            best_val_loss = avg_val_loss
-            patience_counter = 0
-            torch.save(model.state_dict(), "best_contrastive_model.pth")
-            print(f"  -> Validation loss improved. Model saved.")
-        else:
-            patience_counter += 1
-            print(f"  -> No improvement. Patience {patience_counter}/{PATIENCE}")
-
-        if patience_counter >= PATIENCE:
-            print("Early stopping triggered.")
-            break
-
-
-        # Validation logic (Rank 0 only for logging)
         if rank == 0:
+            print(f"Epoch [{epoch+1}/{EPOCHS}] "
+                    f"Train Loss: {avg_train_loss:.6f} | "
+                    f"Val Loss: {avg_val_loss:.6f}")
+
+            # --- Early Stopping & Checkpointing ---
+            if avg_val_loss < best_val_loss:
+                best_val_loss = avg_val_loss
+                patience_counter = 0
+                torch.save(model.state_dict(), "best_contrastive_model.pth")
+                print("  -> Validation loss improved. Model saved.")
+            else:
+                patience_counter += 1
+                print(f"  -> No improvement. Patience {patience_counter}/{PATIENCE}")
+
+            if patience_counter >= PATIENCE:
+                print("Early stopping triggered.")
+                break
+
+            # Validation logic (Rank 0 only for logging)
             print(f"Epoch {epoch} finished. Avg Loss: {train_loss/len(train_loader):.4f}")
             torch.save(model.module.state_dict(), "best_ddp_model.pth")
 
