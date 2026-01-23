@@ -1,2 +1,4 @@
 dataset/
+*.pth
+*.keras
 __pycache__
