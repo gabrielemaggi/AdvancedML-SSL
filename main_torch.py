@@ -54,7 +54,7 @@ val_transforms = transforms.Compose([
 
 # 1. Load the dataset TWICE
 # We do this so the training set gets augmentation, but the validation set stays clean.
-full_train_data = datasets.ImageFolder(DATA_DIR, transform=val_transforms)
+full_train_data = datasets.ImageFolder(DATA_DIR)
 
 dataset_size = len(full_train_data)
 val_split = 0.2  # 20% for validation
@@ -75,21 +75,53 @@ train_indices, val_indices = torch.utils.data.random_split(
 train_dataset = Subset(full_train_data, train_indices.indices)
 val_dataset   = Subset(full_train_data, val_indices.indices)
 
+# Contrastive training:
+train_transform = transforms.Compose([
+    transforms.RandomResizedCrop(224, scale=(0.2, 1.0)),
+    transforms.RandomHorizontalFlip(p=0.5),
+    transforms.RandomApply([transforms.ColorJitter(0.4, 0.4, 0.4, 0.1)], p=0.8),
+    transforms.RandomGrayscale(p=0.2),
+    transforms.ToTensor(),
+    transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
+])
+
+class ContrastiveDataset(torch.utils.data.Dataset):
+    def __init__(self, base_dataset, transform):
+        self.base_dataset = base_dataset
+        self.transform = transform
+
+    def __len__(self):
+        return len(self.base_dataset)
+
+    def __getitem__(self, idx):
+        img, _ = self.base_dataset[idx]
+        img1 = self.transform(img)
+        img2 = self.transform(img)
+        return img1, img2  # Two views
+
+contrastive_dataset = ContrastiveDataset(train_dataset, train_transform)
+contrastive_dataset_val = ContrastiveDataset(val_dataset, val_transforms)
+# ---------------------------------
+
 # 4. Create Loaders
 train_loader = DataLoader(
-    train_dataset,
+    contrastive_dataset,
     batch_size=BATCH_SIZE,
     shuffle=True,          # Shuffle training data
     num_workers=4,
-    pin_memory=True
+    pin_memory=True,
+    persistent_workers=True,
+    prefetch_factor=2
 )
 
 val_loader = DataLoader(
-    val_dataset,
+    contrastive_dataset_val,
     batch_size=BATCH_SIZE,
     shuffle=False,         # No need to shuffle validation
     num_workers=4,
-    pin_memory=True
+    pin_memory=True,
+    persistent_workers=True,
+    prefetch_factor=2
 )
 
 print(f"Total Images: {dataset_size}")
@@ -108,7 +140,6 @@ def create_shufflenet_v2(num_classes):
     model.fc = nn.Linear(in_features, num_classes)
 
     return model
-
 # 5. Model Definition: ResNet-18
 def create_resnet18(num_classes):
     # Load ResNet-18
@@ -122,6 +153,7 @@ def create_resnet18(num_classes):
     model.fc = nn.Linear(in_features, num_classes)
 
     return model
+
 # 5. Model Definition: ResNet-18
 def create_AlexNet(num_classes):
     # Load AlexNet
@@ -145,7 +177,78 @@ def create_AlexNet(num_classes):
 
     return model
 
-model = create_AlexNet(NUM_CLASSES)
+def create_AlexNet_for_contrastive(num_proj_hidden=2048, out_dim=128):
+    # Load AlexNet without pretrained weights
+    backbone = models.alexnet(weights=None)
+
+    # Extract feature dimensions before the classifier
+    # Original AlexNet flattens features to 9216 before classifier
+    feature_dim = 9216  # You can also compute it dynamically if needed
+
+    # Remove the original classifier
+    backbone.classifier = nn.Identity()  # Now backbone outputs features of dim 9216
+
+    # Define projection head: 2-layer MLP (common in SimCLR)
+    projector = nn.Sequential(
+        nn.Linear(feature_dim, num_proj_hidden),
+        nn.BatchNorm1d(num_proj_hidden),
+        nn.ReLU(inplace=True),
+        nn.Linear(num_proj_hidden, out_dim),
+        # Note: No normalization here; often done outside (e.g., L2 normalize embeddings)
+    )
+
+    # Combine backbone and projector
+    class ContrastiveAlexNet(nn.Module):
+        def __init__(self, backbone, projector):
+            super().__init__()
+            self.backbone = backbone
+            self.projector = projector
+
+        def forward(self, x):
+            h = self.backbone(x)  # h: [B, 9216]
+            z = self.projector(h)  # z: [B, out_dim]
+            return z
+
+    model = ContrastiveAlexNet(backbone, projector)
+    return model
+
+
+model = create_AlexNet_for_contrastive(2048, 128)
+
+class NTXentLoss(nn.Module):
+    def __init__(self, temperature=0.5, device='cuda'):
+        super().__init__()
+        self.temperature = temperature
+        self.device = device
+
+    def forward(self, z1, z2):
+        """
+        z1, z2: [B, D] — embeddings from two augmented views
+        Returns scalar loss
+        """
+        B, D = z1.shape
+
+        # Normalize embeddings (l2 norm)
+        z1 = nn.functional.normalize(z1, dim=1)
+        z2 = nn.functional.normalize(z2, dim=1)
+
+        # Concatenate all embeddings: [2B, D]
+        z = torch.cat([z1, z2], dim=0)  # [2B, D]
+
+        # Compute similarity matrix: [2B, 2B]
+        sim = torch.mm(z, z.T) / self.temperature  # cosine similarity scaled by temp
+
+        # Mask out self-similarity (diagonal)
+        mask = torch.eye(2 * B, dtype=torch.bool).to(self.device)
+        sim.masked_fill_(mask, -float('inf'))
+
+        # Positive pairs: (i, i+B) and (i+B, i)
+        pos_pairs = torch.cat([torch.arange(B), torch.arange(B)], dim=0)
+        targets = torch.cat([torch.arange(B, 2*B), torch.arange(0, B)], dim=0).to(self.device)
+
+        # Compute cross-entropy loss
+        loss = nn.CrossEntropyLoss()(sim, targets)
+        return loss
 
 print(model)
 # Wrap in DataParallel for Multi-GPU training
@@ -161,7 +264,8 @@ if num_gpus > 1:
 model = model.to(device)
 
 # 6. Loss and Optimizer
-criterion = nn.CrossEntropyLoss()
+# criterion = nn.CrossEntropyLoss()
+criterion = NTXentLoss(temperature=0.5, device=device)
 optimizer = optim.Adam(model.parameters(), lr=LEARNING_RATE)
 
 # 7. Helper Function for Accuracy
@@ -181,12 +285,86 @@ def calculate_accuracy(output, target, topk=(1, 5)):
             res.append(correct_k.mul_(100.0 / batch_size))
         return res
 
+
+# 8. Training Loop (Updated for Contrastive Learning)
+best_val_loss = float('inf')
+patience_counter = 0
+
+print(f"Starting contrastive training on {num_gpus} GPUs...")
+for epoch in range(EPOCHS):
+    # --- TRAIN ---
+    model.train()
+    train_loss = 0.0
+    loop = tqdm(train_loader, desc=f"Epoch {epoch+1}/{EPOCHS} [Train]", leave=False)
+
+    for img1, img2 in loop:  # Each is [B, 3, 224, 224]
+
+        optimizer.zero_grad()
+        img1 = img1.to(device, non_blocking=True)
+        img2 = img2.to(device, non_blocking=True)
+
+
+        images = torch.cat([img1, img2], dim=0) # Shape: [2*B, 3, 224, 224]
+        z = model(images) # Shape: [2*B, out_dim]
+        z1, z2 = torch.split(z, img1.size(0), dim=0)
+
+
+        # Compute contrastive loss
+        loss = criterion(z1, z2)
+        loss.backward()
+        optimizer.step()
+
+        train_loss += loss.item()
+        loop.set_postfix(loss=loss.item())
+
+    avg_train_loss = train_loss / len(train_loader)
+
+    # --- VALIDATION ---
+    model.eval()
+    val_loss = 0.0
+    with torch.no_grad():
+        for img1, img2 in val_loader:
+            img1 = img1.to(device)
+            img2 = img2.to(device)
+
+            images = torch.cat([img1, img2], dim=0) # Shape: [2*B, 3, 224, 224]
+            z = model(images) # Shape: [2*B, out_dim]
+            z1, z2 = torch.split(z, img1.size(0), dim=0)
+
+            loss = criterion(z1, z2)
+            val_loss += loss.item()
+
+    avg_val_loss = val_loss / len(val_loader)
+
+    print(f"Epoch [{epoch+1}/{EPOCHS}] "
+          f"Train Loss: {avg_train_loss:.6f} | "
+          f"Val Loss: {avg_val_loss:.6f}")
+
+    # --- Early Stopping & Checkpointing ---
+    if avg_val_loss < best_val_loss:
+        best_val_loss = avg_val_loss
+        patience_counter = 0
+        torch.save(model.state_dict(), "best_contrastive_model.pth")
+        print(f"  -> Validation loss improved. Model saved.")
+    else:
+        patience_counter += 1
+        print(f"  -> No improvement. Patience {patience_counter}/{PATIENCE}")
+
+    if patience_counter >= PATIENCE:
+        print("Early stopping triggered.")
+        break
+
+# Save final model
+torch.save(model.state_dict(), "final_contrastive_model.pth")
+print("Training completed. Final model saved.")
+
+
+
 # 8. Training Loop
 best_val_loss = float('inf')
 patience_counter = 0
 
 print(f"Starting training on {num_gpus} GPUs...")
-
 for epoch in range(EPOCHS):
     # --- TRAIN ---
     model.train()
@@ -199,6 +377,7 @@ for epoch in range(EPOCHS):
         inputs, labels = inputs.to(device), labels.to(device)
 
         optimizer.zero_grad()
+
         outputs = model(inputs)
         loss = criterion(outputs, labels)
         loss.backward()
