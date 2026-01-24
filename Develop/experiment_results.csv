@@ -1,0 +1,6 @@
+data_perc,checkpoint_path,final_accuracy
+1.0,best_contrastive_model_CIFRAR.pth,0.7731
+0.5,best_contrastive_model_CIFRAR.pth,0.7594
+0.1,best_contrastive_model_CIFRAR.pth,0.7042
+0.25,best_contrastive_model_CIFRAR.pth,0.7429
+1.0,best_contrastive_model_SUPERVISED.pth,0.7651

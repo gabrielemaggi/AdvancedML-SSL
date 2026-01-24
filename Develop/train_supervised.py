@@ -1,3 +1,4 @@
+import csv
 import os
 
 import matplotlib.pyplot as plt
@@ -5,7 +6,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import torch.optim as optim
-from model import ContrastiveAlexNet  # Assuming your original model class
+from model import *  # Assuming your original model class
 from torch.nn.parallel import DistributedDataParallel as DDP
 from torch.utils.data import DataLoader, DistributedSampler, Subset
 from torchvision import datasets, models, transforms
@@ -18,70 +19,31 @@ def setup():
     torch.cuda.set_device(rank)
     return rank
 
-def create_AlexNet(num_classes):
-    # Load AlexNet with pretrained ImageNet weights
-    model = models.alexnet(weights='IMAGENET1K_V1')
-
-    # 1. Freeze all weights in the convolutional base (features)
-    for param in model.features.parameters():
-        param.requires_grad = False
-
-    # 2. Define the input dimension from the features output
-    # AlexNet's features output a 256x6x6 tensor, which flattens to 9216
-    in_features = 9216
-
-    # 3. Replace the classifier
-    # These layers will have requires_grad=True by default
-    model.classifier = nn.Sequential(
-        nn.Dropout(p=0.5),
-        #nn.Linear(in_features, 4096),
-        #nn.ReLU(inplace=True),
-        #nn.Dropout(p=0.5),
-        #nn.Linear(4096, 4096),
-        #nn.ReLU(inplace=True),
-        nn.Linear(in_features, num_classes)
-    )
-
-    return model
 
 
-def get_linear_model(checkpoint_path, num_classes):
-    base_model = ContrastiveAlexNet()
-
-    # 2. Load weights (handling the 'module.' prefix from DDP)
-    state_dict = torch.load(checkpoint_path)
-    base_model.load_state_dict(state_dict)
-
-    # 3. Freeze backbone
-    for param in base_model.parameters():
-        param.requires_grad = False
-
-    # 4. Replace Projector Head with Linear Layer
-    input_dim = base_model.projector[0].in_features
-    base_model.projector = nn.Sequential(
-        nn.Linear(input_dim, num_classes),
-    )
-    return base_model
-
-def evaluate(model, loader, criterion, rank):
+def evaluate(model, loader, criterion, rank, num_classes):
     model.eval()
-    total_loss = 0.0
-    correct = 0
-    total = 512
+    metrics = torch.tensor([0.0, 0.0, 0.0]).to(rank) # [loss, correct, total]
+
     with torch.no_grad():
-        print(loader)
         for imgs, labels in loader:
             imgs, labels = imgs.to(rank), labels.to(rank)
-            outputs = model(imgs)
-            loss = criterion(outputs, labels)
+            labels_on_hot = F.one_hot(labels, num_classes=num_classes).float()
 
-            total_loss += loss.item() * imgs.size(0)
+            outputs = model(imgs)
+            loss = criterion(outputs, labels_on_hot)
             _, preds = torch.max(outputs, 1)
 
-            correct += (preds == labels).sum().item()
-    avg_loss = total_loss / total
-    acc = correct / total
+            metrics[0] += loss.item() * imgs.size(0)
+            metrics[1] += (preds == labels).sum().item()
+            metrics[2] += labels.size(0)
+
+    torch.distributed.all_reduce(metrics, op=torch.distributed.ReduceOp.SUM)
+
+    avg_loss = metrics[0].item() / metrics[2].item()
+    acc = metrics[1].item() / metrics[2].item()
     return avg_loss, acc
+
 
 
 def main():
@@ -89,35 +51,46 @@ def main():
 
     # Config
     DATA_DIR = '../dataset/imagenet-1k-0/'
-    BATCH_SIZE = 512
-    NUM_CLASSES = 500
+    BATCH_SIZE = 256
+    NUM_CLASSES = 10
     LR = 1e-3
-    EPOCHS = 5
+    EPOCHS = 20
+    data_perc = 1.00
+    IMG_SIZE = 32
 
     transform = transforms.Compose([
-        transforms.Resize(224),
-        transforms.CenterCrop(224),
+        transforms.Resize(IMG_SIZE),
         transforms.ToTensor(),
         transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
     ])
 
-    full_train_data = datasets.ImageFolder(DATA_DIR, transform=transform)
+
+    # full_train_data = datasets.ImageFolder(DATA_DIR, transform=transform)
+    full_train_data = datasets.CIFAR10(root="../dataset/", train=True, download=True, transform=transform)
+
 
     dataset_size = len(full_train_data)
-    val_split = 0.2  # 20% for validation
-    val_size = int(dataset_size * val_split)
-    train_size = dataset_size - val_size
-
     generator = torch.Generator().manual_seed(42)
     train_indices, val_indices = torch.utils.data.random_split(
         range(dataset_size),
-        [train_size, val_size],
+        [0.8, 0.2],
         generator=generator
     )
 
     train_dataset = Subset(full_train_data, train_indices.indices)
     val_dataset   = Subset(full_train_data, val_indices.indices)
 
+    # Split the dataset
+    if data_perc < 0.9:
+        gen = torch.Generator().manual_seed(7) # Random seed
+        _, down_stream = torch.utils.data.random_split(range(len(train_dataset)), [1-data_perc, data_perc], generator=gen) # split 80-20
+        train_dataset = Subset(train_dataset, down_stream.indices)
+    else:
+        train_dataset = train_dataset
+
+
+
+    print(len(val_dataset))
     train_sampler = DistributedSampler(train_dataset, shuffle=True)
     val_sampler = DistributedSampler(val_dataset, shuffle=False)
 
@@ -146,8 +119,11 @@ def main():
     # val_loader = DataLoader(val_dataset, batch_size=BATCH_SIZE, shuffle=False, num_workers=4, pin_memory=True)
 
 
-    model = get_linear_model("best_contrastive_model_2_Lr.pth", NUM_CLASSES).to(rank)
-    #  model = torch.nn.parallel.DistributedDataParallel(model, device_ids=[rank])
+    # model = get_linear_model("best_contrastive_model_CIFRAR.pth", NUM_CLASSES)
+
+    model = TinyAlexNet()
+    model = model.to(rank)
+    # model = torch.nn.parallel.DistributedDataParallel(model, device_ids=[rank])
     # model = create_AlexNet(500).to(rank)
     model = DDP(model, device_ids=[rank])
 
@@ -193,24 +169,21 @@ def main():
         train_acc = correct_train / total_train
 
         # --- Validation Loop (all ranks compute, but sync not needed for metric reporting) ---
-        # val_loss, val_acc = evaluate(model, val_loader, criterion, rank)
-
-        # Gather metrics from all ranks? For simplicity, we just use local rank's val (approximate)
-        # In strict settings, you'd all-reduce, but for linear probing it's often fine.
+        val_loss, val_acc = evaluate(model, val_loader, criterion, rank, NUM_CLASSES)
 
         if rank == 0:
             train_losses.append(avg_train_loss)
             train_accs.append(train_acc)
-        #    val_losses.append(val_loss)
-        #    val_accs.append(val_acc)
+            val_losses.append(val_loss)
+            val_accs.append(val_acc)
 
             print(f"Epoch {epoch+1}/{EPOCHS} | "
-                f"Train Loss: {avg_train_loss:.4f}, Acc: {train_acc:.4f} | ")
-        #            f"Val Loss: {val_loss:.4f}, Acc: {val_acc:.4f}")
+                f"Train Loss: {avg_train_loss:.4f}, Acc: {train_acc:.4f} | "
+                f"Val Loss: {val_loss:.4f}, Acc: {val_acc:.4f}")
 
-        #    # Save best model based on val acc
-        #    if epoch == 0 or val_acc > max(val_accs[:-1]):
-        #        torch.save(model.module.state_dict(), "linear_probe_model_best.pth")
+            # Save best model based on val acc
+            if epoch == 0 or val_acc > max(val_accs[:-1]):
+                torch.save(model.module.state_dict(), f"finetuned_{data_perc}_model_best.pth")
     # PLOTTING
     # --- Plotting (only rank 0) ---
     if rank == 0:
@@ -220,7 +193,7 @@ def main():
 
         plt.subplot(1, 2, 1)
         plt.plot(epochs_range, train_losses, label='Train Loss')
-        # plt.plot(epochs_range, val_losses, label='Val Loss')
+        plt.plot(epochs_range, val_losses, label='Val Loss')
         plt.xlabel('Epochs')
         plt.ylabel('Loss')
         plt.title('Training and Validation Loss')
@@ -228,7 +201,7 @@ def main():
 
         plt.subplot(1, 2, 2)
         plt.plot(epochs_range, train_accs, label='Train Acc')
-        # plt.plot(epochs_range, val_accs, label='Val Acc')
+        plt.plot(epochs_range, val_accs, label='Val Acc')
         plt.xlabel('Epochs')
         plt.ylabel('Accuracy')
         plt.title('Training and Validation Accuracy')
@@ -237,6 +210,34 @@ def main():
         plt.tight_layout()
         plt.savefig("linear_probe_metrics.png")
         plt.show()
+
+    # LOG TO CSV
+    def log_results_to_csv(filename, data_perc, checkpoint_path, final_acc):
+        file_exists = os.path.isfile(filename)
+        headers = ['data_perc', 'checkpoint_path', 'final_accuracy']
+        with open(filename, mode='a', newline='') as f:
+            writer = csv.DictWriter(f, fieldnames=headers)
+            if not file_exists:
+                writer.writeheader()
+            writer.writerow({
+                'data_perc': data_perc,
+                'checkpoint_path': checkpoint_path,
+                'final_accuracy': f"{final_acc:.4f}"
+            })
+
+    if rank == 0:
+        final_validation_accuracy = val_accs[-1]
+        checkpoint_name = "best_contrastive_model_SUPERVISED.pth"
+
+        log_results_to_csv(
+            filename="experiment_results.csv",
+            data_perc=data_perc,
+            checkpoint_path=checkpoint_name,
+            final_acc=final_validation_accuracy
+        )
+
+        print(f"Results logged to experiment_results.csv")
+
     torch.distributed.destroy_process_group()
 
 if __name__ == "__main__":

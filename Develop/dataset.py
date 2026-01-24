@@ -20,7 +20,7 @@ class ContrastiveDataset(Dataset):
 def get_transforms(IMG_HEIGHT, IMG_WIDTH):
     return transforms.Compose([
         transforms.Resize((IMG_HEIGHT, IMG_WIDTH)),
-        transforms.RandomResizedCrop(224, scale=(0.2, 1.0)),
+        transforms.RandomResizedCrop(IMG_WIDTH, scale=(0.2, 1.0)),
         transforms.RandomHorizontalFlip(p=0.5),
         transforms.RandomApply([transforms.ColorJitter(0.4, 0.4, 0.4, 0.1)], p=0.8),
         transforms.RandomGrayscale(p=0.2),
