@@ -6,7 +6,9 @@ import torch.distributed as dist
 import torch.optim as optim
 from dataset import *
 from model import *
+from pytorch_metric_learning import losses
 from torch.nn.parallel import DistributedDataParallel as DDP
+from torch.optim.lr_scheduler import ReduceLROnPlateau
 from torch.utils.data import DataLoader, DistributedSampler, Subset
 from torchvision import datasets
 from tqdm import tqdm
@@ -27,22 +29,25 @@ def main():
 
     # Config
     DATA_DIR = '../dataset/imagenet-1k-0'
-    BATCH_SIZE_PER_GPU = 512
+    BATCH_SIZE_PER_GPU = 128
     EPOCHS = 10
     PATIENCE = 5
     LR = 1e-3
     IMG_SIZE = 224
 
     # Transforms & Data
-    transform = get_transforms(IMG_SIZE, IMG_SIZE)
-    val_transform = get_val_transforms(IMG_SIZE, IMG_SIZE)
+    transform = get_transforms(IMG_SIZE, IMG_SIZE) # Augumentation Train
+    # val_transform = get_val_transforms(IMG_SIZE, IMG_SIZE) # Augmentation Validation (only normalization)
+
     full_data = datasets.ImageFolder(DATA_DIR)
 
-    gen = torch.Generator().manual_seed(42)
-    train_idx, val_idx = torch.utils.data.random_split(range(len(full_data)), [0.8, 0.2], generator=gen)
+    # Split dataset
+    gen = torch.Generator().manual_seed(42) # Random seed
+    train_idx, val_idx = torch.utils.data.random_split(range(len(full_data)), [0.8, 0.2], generator=gen) # split 80-20
 
+    # Wrapper for constrative task
     train_ds = ContrastiveDataset(Subset(full_data, train_idx.indices), transform)
-    val_ds = ContrastiveDataset(Subset(full_data, val_idx.indices), val_transform)
+    val_ds = ContrastiveDataset(Subset(full_data, val_idx.indices), transform)
 
     train_sampler = DistributedSampler(train_ds, shuffle=True)
     val_sampler = DistributedSampler(val_ds, shuffle=False)
@@ -62,7 +67,11 @@ def main():
     model = DDP(model, device_ids=[rank])
 
     optimizer = optim.Adam(model.parameters(), lr=LR)
-    criterion = NTXentLoss(temperature=0.5).to(rank)
+    scheduler = ReduceLROnPlateau(optimizer, mode='min', factor=0.5, patience=3)
+    criterion = losses.NTXentLoss(temperature=0.5).to(rank)
+
+    # NTXentLoss(temperature=0.5).to(rank)
+
     scaler = torch.amp.GradScaler('cuda')
 
     best_val_loss = float('inf')
@@ -71,7 +80,6 @@ def main():
     for epoch in range(EPOCHS):
         train_sampler.set_epoch(epoch)
         model.train()
-
         train_loss = 0.0
         pbar = tqdm(train_loader, desc=f"Epoch {epoch}", disable=(rank != 0))
 
@@ -79,22 +87,26 @@ def main():
             img1, img2 = img1.to(rank, non_blocking=True), img2.to(rank, non_blocking=True)
 
             optimizer.zero_grad(set_to_none=True)
-
             images = torch.cat([img1, img2], dim=0) # Shape: [2*B, 3, 224, 224]
-
             z = model(images) # Shape: [2*B, out_dim]
-
             # Split them back for the loss function
             z1, z2 = torch.split(z, img1.size(0), dim=0)
 
-            loss = criterion(z1, z2)
+            indices = torch.arange(z1.size(0), device=z1.device)
+            labels = torch.cat([indices, indices], dim=0)
+            loss = criterion(z, labels)
 
             scaler.scale(loss).backward()
             scaler.step(optimizer)
             scaler.update()
 
-            train_loss += loss.item()
-            if rank == 0: pbar.set_postfix(loss=loss.item())
+            # Calculate the loss across all 4 GPUS.
+            dist.all_reduce(loss, op=dist.ReduceOp.SUM)
+            loss_val = loss.item() / dist.get_world_size()
+
+            train_loss += loss_val
+            if rank == 0: # Plot only on one
+                pbar.set_postfix(loss=loss_val)
 
         # Validation on pretex task:
         avg_train_loss = train_loss / len(train_loader)
@@ -102,6 +114,8 @@ def main():
         # --- VALIDATION ---
         model.eval()
         val_loss = 0.0
+        num_val_batches = 0 # TODO: check
+
         with torch.no_grad():
             for img1, img2 in val_loader:
                 img1, img2 = img1.to(rank, non_blocking=True), img2.to(rank, non_blocking=True)
@@ -110,10 +124,19 @@ def main():
                 z = model(images) # Shape: [2*B, out_dim]
                 z1, z2 = torch.split(z, img1.size(0), dim=0)
 
-                loss = criterion(z1, z2)
-                val_loss += loss.item()
+                indices = torch.arange(z1.size(0), device=z1.device)
+                labels = torch.cat([indices, indices], dim=0)
+                loss = criterion(z, labels)
 
-        avg_val_loss = val_loss / len(val_loader)
+                val_loss += loss.item()
+                num_val_batches += 1
+
+        total_val_loss = torch.tensor(val_loss, device=rank)
+        total_batches = torch.tensor(num_val_batches, device=rank)
+        dist.all_reduce(total_val_loss, op=dist.ReduceOp.SUM)
+        dist.all_reduce(total_batches, op=dist.ReduceOp.SUM)
+        avg_val_loss = (total_val_loss / total_batches).item()
+
         if rank == 0:
             print(f"Epoch [{epoch+1}/{EPOCHS}] "
                     f"Train Loss: {avg_train_loss:.6f} | "
@@ -123,7 +146,7 @@ def main():
             if avg_val_loss < best_val_loss:
                 best_val_loss = avg_val_loss
                 patience_counter = 0
-                torch.save(model.state_dict(), "best_contrastive_model.pth")
+                torch.save(model.module.state_dict(), "best_contrastive_model_2_Lr.pth")
                 print("  -> Validation loss improved. Model saved.")
             else:
                 patience_counter += 1
@@ -134,9 +157,11 @@ def main():
                 break
 
             # Validation logic (Rank 0 only for logging)
-            print(f"Epoch {epoch} finished. Avg Loss: {train_loss/len(train_loader):.4f}")
-            torch.save(model.module.state_dict(), "best_ddp_model.pth")
+            # print(f"Epoch {epoch} finished. Avg Loss: {train_loss/len(train_loader):.4f}")
+            # torch.save(model.module.state_dict(), "best_ddp_model.pth")
 
+        # LR scheduler
+        scheduler.step(avg_val_loss)
     cleanup()
 
 

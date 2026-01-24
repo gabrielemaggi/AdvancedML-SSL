@@ -13,6 +13,8 @@ class ContrastiveDataset(Dataset):
 
     def __getitem__(self, idx):
         img, _ = self.base_dataset[idx]
+
+        # Positive pair creation:
         return self.transform(img), self.transform(img)
 
 def get_transforms(IMG_HEIGHT, IMG_WIDTH):

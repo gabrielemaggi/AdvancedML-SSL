@@ -6,16 +6,13 @@ from torchvision import models
 class ContrastiveAlexNet(nn.Module):
     def __init__(self, num_proj_hidden=2048, out_dim=128):
         super().__init__()
-        self.backbone = models.alexnet(weights=None)
-        for m in self.backbone.modules():
-            if isinstance(m, nn.ReLU):
-                m.inplace = False
-        self.backbone.classifier = nn.Identity()
 
+        self.backbone = models.alexnet(weights=None)
+        self.backbone.classifier = nn.Identity()
         self.projector = nn.Sequential(
             nn.Linear(9216, num_proj_hidden),
             nn.BatchNorm1d(num_proj_hidden),
-            nn.ReLU(inplace=False),
+            nn.ReLU(),
             nn.Linear(num_proj_hidden, out_dim),
         )
 
@@ -28,11 +25,7 @@ def create_AlexNet(num_classes):
     # Load AlexNet
     model = models.alexnet(weights=None)
 
-    # 1. Get the input features of the last layer
     in_features = model.classifier[1].in_features
-    print(in_features)
-    # 2. Replace the last layer with a new one for your specific number of classes
-    # model.classifier[6] = nn.Linear(in_features, num_classes)
 
     model.classifier = nn.Sequential(
         nn.Dropout(p=0.5),
