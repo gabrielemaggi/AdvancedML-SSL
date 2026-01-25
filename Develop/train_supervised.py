@@ -11,14 +11,14 @@ from torch.nn.parallel import DistributedDataParallel as DDP
 from torch.utils.data import DataLoader, DistributedSampler, Subset
 from torchvision import datasets, models, transforms
 from tqdm import tqdm  # For progress bars
-
+from torchinfo import summary
+from dataset import *
 
 def setup():
     torch.distributed.init_process_group("nccl")
     rank = int(os.environ["LOCAL_RANK"])
     torch.cuda.set_device(rank)
     return rank
-
 
 
 def evaluate(model, loader, criterion, rank, num_classes):
@@ -46,6 +46,7 @@ def evaluate(model, loader, criterion, rank, num_classes):
 
 
 
+
 def main():
     rank = setup()
 
@@ -58,30 +59,11 @@ def main():
     data_perc = 1.00
     IMG_SIZE = 32
 
-    transform = transforms.Compose([
-        transforms.Resize(IMG_SIZE),
-        transforms.ToTensor(),
-        transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
-    ])
 
-
-    # full_train_data = datasets.ImageFolder(DATA_DIR, transform=transform)
-    full_train_data = datasets.CIFAR10(root="../dataset/", train=True, download=True, transform=transform)
-
-
-    dataset_size = len(full_train_data)
-    generator = torch.Generator().manual_seed(42)
-    train_indices, val_indices = torch.utils.data.random_split(
-        range(dataset_size),
-        [0.8, 0.2],
-        generator=generator
-    )
-
-    train_dataset = Subset(full_train_data, train_indices.indices)
-    val_dataset   = Subset(full_train_data, val_indices.indices)
+    train_dataset, val_dataset = load_cifrar_10(IMG_SIZE)
 
     # Split the dataset
-    if data_perc < 0.9:
+    if data_perc < 1.0:
         gen = torch.Generator().manual_seed(7) # Random seed
         _, down_stream = torch.utils.data.random_split(range(len(train_dataset)), [1-data_perc, data_perc], generator=gen) # split 80-20
         train_dataset = Subset(train_dataset, down_stream.indices)
@@ -119,9 +101,12 @@ def main():
     # val_loader = DataLoader(val_dataset, batch_size=BATCH_SIZE, shuffle=False, num_workers=4, pin_memory=True)
 
 
-    # model = get_linear_model("best_contrastive_model_CIFRAR.pth", NUM_CLASSES)
+    # model = get_linear_model("best_model.pth", NUM_CLASSES, type='rotational')
+    # model = TinyAlexNet()
+    model = TinyCNN()
 
-    model = TinyAlexNet()
+    if rank==0:
+        summary(model, (1, 3, 32, 32))
     model = model.to(rank)
     # model = torch.nn.parallel.DistributedDataParallel(model, device_ids=[rank])
     # model = create_AlexNet(500).to(rank)

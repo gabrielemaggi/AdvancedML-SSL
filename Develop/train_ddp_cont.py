@@ -35,14 +35,14 @@ def main():
     EPOCHS = 100
     PATIENCE = 10 # 500
     LR = 1e-3
-    IMG_SIZE = 32
+    IMG_SIZE = 64
 
     # Transforms & Data
     transform = get_transforms(IMG_SIZE, IMG_SIZE) # Augumentation Train
     # val_transform = get_val_transforms(IMG_SIZE, IMG_SIZE) # Augmentation Validation (only normalization)
 
-    # full_data = datasets.CIFAR10(root="../dataset/", train=True, download=True)
-    full_data = datasets.ImageFolder(DATA_DIR)
+    full_data = datasets.CIFAR10(root="../dataset/", train=True, download=True)
+    # full_data = datasets.ImageFolder(DATA_DIR)
 
     # Split dataset
     gen = torch.Generator().manual_seed(42) # Random seed
@@ -151,7 +151,7 @@ def main():
             if avg_val_loss < best_val_loss:
                 best_val_loss = avg_val_loss
                 patience_counter = 0
-                torch.save(model.module.state_dict(), "best_contrastive_model_IMAGENET32.pth")
+                torch.save(model.module.state_dict(), "best_contrastive_model_CIFRAR.pth")
                 print("  -> Validation loss improved. Model saved.")
             else:
                 patience_counter += 1
