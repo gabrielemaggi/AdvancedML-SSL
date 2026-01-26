@@ -1,0 +1,17 @@
+data_perc,checkpoint_path,final_accuracy
+0.25,best_contrastive_model_SUPERVISED.pth,0.3079
+0.25,best_contrastive_model_SUPERVISED.pth,0.4324
+0.25,best_contrastive_model_SUPERVISED.pth,0.4973
+0.25,best_contrastive_model_SUPERVISED.pth,0.3100
+1.0,best_contrastive_model_SUPERVISED.pth,0.4958
+1.0,best_contrastive_model_SUPERVISED.pth,0.7238
+1.0,best_Contrastative_SUPERVISED_FULL_freeze_1_0.pth,0.4513
+1.0,best_Contrastative_SUPERVISED_FULL_freeze_1_0.pth,0.7137
+1.0,best_Contrastative_SUPERVISED_FULL_freeze_1_0.pth,0.7053
+1.0,best_Contrastative_SUPERVISED_FULL_freeze_1_0.pth,0.4935
+1.0,best_Contrastative_SUPERVISED_FULL_freeze_1_0.pth,0.4169
+1.0,best_Contrastative_SUPERVISED_FULL_freeze_1_0.pth,0.6898
+1.0,best_Contrastative_SUPERVISED_FULL_freeze_1_0.pth,0.6176
+1.0,best_Contrastative_SUPERVISED_FULL_freeze_1_0.pth,0.6960
+1.0,best_SUPERVISED_1_0.pth,0.6182
+1.0,best_rotational_IMAGENET-64-FULL.pth,0.7034

@@ -41,21 +41,31 @@ def get_knn_excluding_self(query_feat, gallery_feats, query_idx, k=5):
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 IMG_SIZE = 64
 DATA_DIR = '../dataset/animal-10/'
-CHECKPOINT_PATH = "./Models/best_Contrastative_SUPERVISED_FULL_1_0.pth"
+CHECKPOINT_PATH = "./Models/SUP_best_rotational_IMAGENET-64-FULL.pth"
 NUM_CLASSES = 10
+finetuned = True
 
-model = get_linear_model("./Models/best_contrastive_model_IMAGENET-64-FULL.pth",
-                         NUM_CLASSES, type='contrastive', freeze=False)
-state_dict = torch.load(CHECKPOINT_PATH, map_location=device)
-new_state_dict = {k.replace("module.", ""): v for k, v in state_dict.items()}
-
-model.load_state_dict(new_state_dict, strict=True)
-
+if finetuned:
+    model = get_linear_model("./Models/best_rotational_IMAGENET-64-FULL.pth",
+                             NUM_CLASSES, type='rotational', freeze=False)
+    state_dict = torch.load(CHECKPOINT_PATH, map_location=device)
+    new_state_dict = {k.replace("module.", ""): v for k,
+                      v in state_dict.items()}
+    model.load_state_dict(new_state_dict, strict=True)
+else:
+    CHECKPOINT_PATH = "./Models/best_rotational_IMAGENET-64-FULL.pth"
+    model = RotationalCNN()
+    state_dict = torch.load(CHECKPOINT_PATH)
+    model.load_state_dict(state_dict)
 
 model = model.to(device)
 model.eval()
-transform = transforms.Compose([transforms.Resize(IMG_SIZE), transforms.ToTensor(
-), transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])])
+transform = transforms.Compose([
+    transforms.Resize(IMG_SIZE),
+    transforms.ToTensor(),
+    transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]
+                         )])
+
 _, val_dataset = load_dataset(IMG_SIZE, DATA_DIR, 'custom')
 val_loader = DataLoader(val_dataset, batch_size=64, shuffle=False)
 features_list, labels_list = [], []

@@ -59,7 +59,8 @@ def main():
     data_perc = 1.0
     IMG_SIZE = 64
     PATIENCE = 5
-    CHECKPOINT_PATH = "best_SUPERVISED_1_0.pth"
+
+    CHECKPOINT_PATH = "best_rotational_IMAGENET-64-FULL.pth"
 
     train_dataset, val_dataset = load_dataset(IMG_SIZE, DATA_DIR, 'custom')
 
@@ -101,11 +102,11 @@ def main():
     # val_loader = DataLoader(val_dataset, batch_size=BATCH_SIZE, shuffle=False, num_workers=4, pin_memory=True)
 
     # model = create_AlexNet(NUM_CLASSES, pretrained=True)
-    # model = get_linear_model("best_contrastive_model_IMAGENET-64-FULL.pth",
-    #                         NUM_CLASSES, type='contrastive', freeze=False)
+    model = get_linear_model(f"./Models/{CHECKPOINT_PATH}", NUM_CLASSES,
+                             type='rotational', freeze=False)
 
     # model = TinyAlexNet()
-    model = TinyCNN(NUM_CLASSES)
+    # model = TinyCNN(NUM_CLASSES)
 
     if rank == 0:
         summary(model, (1, 3, 64, 64))
@@ -174,7 +175,8 @@ def main():
             if val_loss < best_val_loss:
                 best_val_loss = val_loss
                 patience_counter = 0
-                torch.save(model.module.state_dict(), CHECKPOINT_PATH)
+                torch.save(model.module.state_dict(),
+                           f"./Models/SUP_{CHECKPOINT_PATH}")
             else:
                 patience_counter += 1
                 if patience_counter >= PATIENCE:

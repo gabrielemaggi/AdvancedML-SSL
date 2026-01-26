@@ -23,13 +23,14 @@ def setup():
     torch.cuda.set_device(rank)
     return rank
 
+
 def cleanup():
     dist.destroy_process_group()
 
 
 def evaluate(model, loader, criterion, rank, num_classes):
     model.eval()
-    metrics = torch.tensor([0.0, 0.0, 0.0]).to(rank) # [loss, correct, total]
+    metrics = torch.tensor([0.0, 0.0, 0.0]).to(rank)  # [loss, correct, total]
 
     with torch.no_grad():
         for imgs, labels in loader:
@@ -50,6 +51,7 @@ def evaluate(model, loader, criterion, rank, num_classes):
     acc = metrics[1].item() / metrics[2].item()
     return avg_loss, acc
 
+
 def main():
     rank = setup()
 
@@ -57,13 +59,13 @@ def main():
     DATA_DIR = '../dataset/imagenet-1k-0'
     BATCH_SIZE_PER_GPU = 128
     EPOCHS = 100
-    PATIENCE = 10 # 500
+    PATIENCE = 10  # 500
     LR = 1e-3
     IMG_SIZE = 64
     NUM_CLASSES = 4
 
     # Transforms & Data
-    transform = get_transforms(IMG_SIZE, IMG_SIZE) # Augumentation Train
+    transform = get_transforms(IMG_SIZE, IMG_SIZE)  # Augumentation Train
     # val_transform = get_val_transforms(IMG_SIZE, IMG_SIZE) # Augmentation Validation (only normalization)
 
     # full_data = datasets.CIFAR10(root="../dataset/", train=True, download=True)
@@ -72,15 +74,17 @@ def main():
     data_perc = 1.0
     # Subset the dataset
     if data_perc < 1.0:
-        gen = torch.Generator().manual_seed(7) # Random seed
-        _, subset = torch.utils.data.random_split(range(len(full_data)), [1-data_perc, data_perc], generator=gen) # split 80-20
+        gen = torch.Generator().manual_seed(7)  # Random seed
+        _, subset = torch.utils.data.random_split(
+            range(len(full_data)), [1 - data_perc, data_perc], generator=gen)  # split 80-20
         full_data = Subset(full_data, subset.indices)
     else:
         full_data = full_data
 
     # Split dataset
-    gen = torch.Generator().manual_seed(42) # Random seed
-    train_idx, val_idx = torch.utils.data.random_split(range(len(full_data)), [0.8, 0.2], generator=gen) # split 80-20
+    gen = torch.Generator().manual_seed(42)  # Random seed
+    train_idx, val_idx = torch.utils.data.random_split(
+        range(len(full_data)), [0.8, 0.2], generator=gen)  # split 80-20
 
     # Wrapper for constrative task
     train_ds = RotationDataset(Subset(full_data, train_idx.indices), transform)
@@ -99,15 +103,15 @@ def main():
         num_workers=8, pin_memory=True, persistent_workers=True
     )
 
-
-
     # Model (pure logic) → then wrap with DDP
     model = RotationalCNN().to(rank)
-    if rank == 0: summary(model, (1, 3, 64, 64))
+    if rank == 0:
+        summary(model, (1, 3, 64, 64))
     model = DDP(model, device_ids=[rank])
 
     optimizer = optim.Adam(model.parameters(), lr=LR)
-    scheduler = ReduceLROnPlateau(optimizer, mode='min', factor=0.5, patience=3)
+    scheduler = ReduceLROnPlateau(
+        optimizer, mode='min', factor=0.5, patience=3)
 
     criterion = nn.CrossEntropyLoss()
     # criterion = pml_dist.DistributedLossWrapper(criterion)
@@ -120,7 +124,8 @@ def main():
 
     model.train()
     for epoch in range(EPOCHS):
-        loop = tqdm(train_loader, desc=f"Epoch {epoch+1}/{EPOCHS} [Train]", leave=False)
+        loop = tqdm(
+            train_loader, desc=f"Epoch {epoch+1}/{EPOCHS} [Train]", leave=False)
 
         local_train_loss = 0.0
         local_correct = 0
@@ -144,25 +149,29 @@ def main():
             local_total += labels.size(0)
 
         # --- Synchronize Training Metrics ---
-        metrics = torch.tensor([local_train_loss, local_correct, local_total], device=rank)
+        metrics = torch.tensor(
+            [local_train_loss, local_correct, local_total], device=rank)
         dist.all_reduce(metrics, op=dist.ReduceOp.SUM)
 
         global_loss = metrics[0].item() / metrics[2].item()
         global_acc = metrics[1].item() / metrics[2].item()
 
         # --- Validation Loop ---
-        val_loss, val_acc = evaluate(model, val_loader, criterion, rank, NUM_CLASSES)
+        val_loss, val_acc = evaluate(
+            model, val_loader, criterion, rank, NUM_CLASSES)
 
         # --- Early Stopping Logic (Rank 0 controls, then broadcasts) ---
-        stop_signal = torch.tensor(0, device=rank) # 0 = continue, 1 = stop
+        stop_signal = torch.tensor(0, device=rank)  # 0 = continue, 1 = stop
 
         if rank == 0:
-            print(f"Epoch {epoch+1}: Train Loss: {global_loss:.4f} | Acc: {global_acc:.2f} | Val Loss: {val_loss:.4f} | Val Acc: {val_acc:.4f}" )
+            print(
+                f"Epoch {epoch+1}: Train Loss: {global_loss:.4f} | Acc: {global_acc:.2f} | Val Loss: {val_loss:.4f} | Val Acc: {val_acc:.4f}")
 
             if val_loss < best_val_loss:
                 best_val_loss = val_loss
                 patience_counter = 0
-                torch.save(model.module.state_dict(), "best_rotational_IMAGENET-64-FULL.pth")
+                torch.save(model.module.state_dict(),
+                           "best_rotational_IMAGENET-64-FULL.pth")
             else:
                 patience_counter += 1
                 if patience_counter >= PATIENCE:
@@ -173,14 +182,9 @@ def main():
         if stop_signal.item() > 0:
             break
 
-
-
         # LR scheduler
         scheduler.step(val_loss)
     cleanup()
-
-
-
 
 
 if __name__ == "__main__":
