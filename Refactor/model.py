@@ -96,36 +96,6 @@ class TinyCNN(nn.Module):
         return x
 
 
-class TinyAlexNet(nn.Module):
-    def __init__(self, num_classes=10):
-        super(TinyAlexNet, self).__init__()
-
-        self.features = nn.Sequential(
-            nn.Conv2d(3, 64, kernel_size=3, stride=1, padding=1),
-            nn.ReLU(inplace=True),
-            nn.MaxPool2d(kernel_size=2, stride=2),
-            nn.Conv2d(64, 192, kernel_size=3, padding=1),
-            nn.ReLU(inplace=True),
-            nn.MaxPool2d(kernel_size=2, stride=2),
-            nn.Conv2d(192, 384, kernel_size=3, padding=1),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(384, 256, kernel_size=3, padding=1),
-            nn.ReLU(inplace=True),
-            nn.MaxPool2d(kernel_size=2, stride=2),
-        )
-
-        self.classifier = nn.Sequential(
-            nn.Dropout(0.5),
-            nn.Linear(256 * 4 * 4, num_classes),
-        )
-
-    def forward(self, x):
-        x = self.features(x)
-        x = torch.flatten(x, 1)
-        x = self.classifier(x)
-        return x
-
-
 # =============================================================================
 # UNIVERSAL MODEL LOADER
 # =============================================================================
@@ -230,9 +200,6 @@ def load_model(
     # ===== Supervised Models =====
     elif model_type == 'tinycnn':
         model = TinyCNN(num_classes=num_classes)
-
-    elif model_type == 'tinyalexnet':
-        model = TinyAlexNet(num_classes=num_classes)
 
     elif model_type == 'alexnet':
         model = models.alexnet(weights=None)
@@ -376,3 +343,207 @@ def create_AlexNet(num_classes, pretrained=False, freeze=True):
     """Legacy function - use load_model() instead"""
     model_type = 'alexnet_pretrained' if pretrained else 'alexnet'
     return load_model(model_type, None, num_classes, freeze)
+
+
+def load_backbone_only(
+    model_type,
+    checkpoint_path,
+    device='cpu',
+    verbose=True
+):
+    """
+    Load only the backbone (feature extractor) of a model, discarding the classifier.
+    Useful for feature extraction, KNN, t-SNE visualization, etc.
+
+    Args:
+        model_type (str): Type of model ('contrastive', 'contrastive_linear',
+                         'rotational', 'rotational_linear', 'tinycnn',
+                         'tinyalexnet', 'alexnet', 'alexnet_pretrained')
+        checkpoint_path (str): Path to checkpoint file
+        device (str): Device to load on
+        verbose (bool): Print information
+
+    Returns:
+        backbone: nn.Module containing only the feature extractor
+        feature_dim: int, dimension of the output features
+
+    Examples:
+        # Load backbone from contrastive model
+        backbone, feat_dim = load_backbone_only('contrastive', 'model.pth')
+
+        # Load backbone from finetuned model
+        backbone, feat_dim = load_backbone_only('contrastive_linear', 'finetuned.pth')
+
+        # Use for feature extraction
+        with torch.no_grad():
+            features = backbone(images)
+            features = torch.flatten(features, 1)  # [batch, feature_dim]
+    """
+
+    backbone = None
+    feature_dim = None
+
+    # Load the full model first
+    if model_type in ['contrastive', 'contrastive_linear', 'contrastive_transfer']:
+        # For contrastive models
+        if model_type == 'contrastive':
+            model = ContrastiveCNN()
+            if checkpoint_path:
+                state_dict = torch.load(checkpoint_path, map_location=device)
+                new_state_dict = {
+                    k.replace("module.", ""): v for k, v in state_dict.items()}
+                model.load_state_dict(new_state_dict)
+        else:
+            # For finetuned models, we just need the backbone
+            model = ContrastiveCNN()
+            # Create a temporary linear head to match checkpoint structure
+            input_dim = model.projector[0].in_features
+            model.projector = nn.Sequential(
+                nn.Dropout(0.5), nn.Linear(input_dim, 10))
+            if checkpoint_path:
+                state_dict = torch.load(checkpoint_path, map_location=device)
+                new_state_dict = {
+                    k.replace("module.", ""): v for k, v in state_dict.items()}
+                # Only load backbone weights
+                backbone_state = {
+                    k: v for k, v in new_state_dict.items() if k.startswith('backbone')}
+                model.load_state_dict(backbone_state, strict=False)
+
+        backbone = model.backbone
+        feature_dim = 128  # TinyCNN backbone output
+
+    elif model_type in ['rotational', 'rotational_linear', 'rotational_transfer']:
+        # For rotational models
+        if model_type == 'rotational':
+            model = RotationalCNN()
+            if checkpoint_path:
+                state_dict = torch.load(checkpoint_path, map_location=device)
+                new_state_dict = {
+                    k.replace("module.", ""): v for k, v in state_dict.items()}
+                model.load_state_dict(new_state_dict)
+        else:
+            # For finetuned models
+            model = RotationalCNN()
+            input_dim = model.projector[0].in_features
+            model.projector = nn.Sequential(
+                nn.Dropout(0.5), nn.Linear(input_dim, 10))
+            if checkpoint_path:
+                state_dict = torch.load(checkpoint_path, map_location=device)
+                new_state_dict = {
+                    k.replace("module.", ""): v for k, v in state_dict.items()}
+                # Only load backbone weights
+                backbone_state = {
+                    k: v for k, v in new_state_dict.items() if k.startswith('backbone')}
+                model.load_state_dict(backbone_state, strict=False)
+
+        backbone = model.backbone
+        feature_dim = 128  # TinyCNN backbone output
+
+    elif model_type == 'tinycnn':
+        model = TinyCNN(num_classes=10)
+        if checkpoint_path:
+            state_dict = torch.load(checkpoint_path, map_location=device)
+            new_state_dict = {
+                k.replace("module.", ""): v for k, v in state_dict.items()}
+            # Only load features (backbone) weights
+            features_state = {
+                k: v for k, v in new_state_dict.items() if k.startswith('features')}
+            model.load_state_dict(features_state, strict=False)
+
+        backbone = model.features
+        feature_dim = 128
+
+    elif model_type in ['alexnet', 'alexnet_pretrained']:
+        if model_type == 'alexnet_pretrained':
+            model = models.alexnet(weights='IMAGENET1K_V1')
+        else:
+            model = models.alexnet(weights=None)
+            if checkpoint_path:
+                state_dict = torch.load(checkpoint_path, map_location=device)
+                new_state_dict = {
+                    k.replace("module.", ""): v for k, v in state_dict.items()}
+                features_state = {
+                    k: v for k, v in new_state_dict.items() if k.startswith('features')}
+                model.load_state_dict(features_state, strict=False)
+
+        backbone = model.features
+        # AlexNet features output (for 224x224 input)
+        feature_dim = 256 * 6 * 6
+
+    else:
+        raise ValueError(f"Unknown model_type: {model_type}")
+
+    backbone = backbone.to(device)
+    backbone.eval()
+
+    # Freeze all parameters
+    for param in backbone.parameters():
+        param.requires_grad = False
+
+    if verbose:
+        total_params = sum(p.numel() for p in backbone.parameters())
+        print(f"Backbone loaded: {model_type}")
+        print(f"Feature dimension: {feature_dim}")
+        print(f"Parameters: {total_params:,}")
+        if checkpoint_path:
+            print(f"Checkpoint: {checkpoint_path}")
+
+    return backbone, feature_dim
+
+
+def load_backbones_batch(model_configs, device='cpu', verbose=True):
+    """
+    Load multiple backbones at once for feature extraction.
+
+    Args:
+        model_configs: List of dicts with 'model_type', 'checkpoint_path', 'name' (optional)
+        device: Device to load on
+        verbose: Print information
+
+    Returns:
+        dict: Dictionary mapping model names to (backbone, feature_dim) tuples
+
+    Example:
+        configs = [
+            {'name': 'contrastive', 'model_type': 'contrastive', 'checkpoint_path': 'model1.pth'},
+            {'name': 'rotational', 'model_type': 'rotational', 'checkpoint_path': 'model2.pth'},
+        ]
+        backbones = load_backbones_batch(configs)
+
+        # Use them
+        features1 = backbones['contrastive'][0](images)
+        features2 = backbones['rotational'][0](images)
+    """
+    loaded_backbones = {}
+
+    if verbose:
+        print(f"\n{'='*60}")
+        print(f"Loading {len(model_configs)} backbones...")
+        print(f"{'='*60}\n")
+
+    for i, config in enumerate(model_configs, 1):
+        name = config.get('name', f'backbone_{i}')
+
+        if verbose:
+            print(f"[{i}/{len(model_configs)}] Loading: {name}")
+
+        try:
+            backbone, feat_dim = load_backbone_only(
+                model_type=config['model_type'],
+                checkpoint_path=config.get('checkpoint_path'),
+                device=device,
+                verbose=verbose
+            )
+            loaded_backbones[name] = (backbone, feat_dim)
+            if verbose:
+                print(f"✓ Successfully loaded {name}\n")
+        except Exception as e:
+            print(f"✗ Error loading {name}: {e}\n")
+
+    if verbose:
+        print(f"{'='*60}")
+        print(
+            f"Successfully loaded {len(loaded_backbones)}/{len(model_configs)} backbones")
+        print(f"{'='*60}\n")
+
+    return loaded_backbones

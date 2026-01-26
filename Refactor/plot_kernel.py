@@ -118,9 +118,7 @@ if __name__ == "__main__":
 
     # Option 2: Multiple models
     MODEL_PATHS = [
-        "best_contrastive_model_IMAGENET-64-FULL.pth",
-        "best_contrastive_model_CIFAR10.pth",
-        "best_contrastive_model_MNIST.pth",
+        "best_contrastive_model_IMAGENET-64-FULL.pth"
     ]
     batch_plot_models(MODEL_PATHS, n=16, cmap='gray')
 
