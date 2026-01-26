@@ -3,6 +3,7 @@ import os
 
 import matplotlib.pyplot as plt
 import torch
+import torch.distributed as dist
 import torch.nn as nn
 import torch.nn.functional as F
 import torch.optim as optim
@@ -14,6 +15,7 @@ from tqdm import tqdm  # For progress bars
 from torchinfo import summary
 from dataset import *
 
+
 def setup():
     torch.distributed.init_process_group("nccl")
     rank = int(os.environ["LOCAL_RANK"])
@@ -23,7 +25,7 @@ def setup():
 
 def evaluate(model, loader, criterion, rank, num_classes):
     model.eval()
-    metrics = torch.tensor([0.0, 0.0, 0.0]).to(rank) # [loss, correct, total]
+    metrics = torch.tensor([0.0, 0.0, 0.0]).to(rank)  # [loss, correct, total]
 
     with torch.no_grad():
         for imgs, labels in loader:
@@ -45,39 +47,37 @@ def evaluate(model, loader, criterion, rank, num_classes):
     return avg_loss, acc
 
 
-
-
 def main():
     rank = setup()
 
     # Config
-    DATA_DIR = '../dataset/imagenet-1k-0/'
+    DATA_DIR = '../dataset/animal-10/'  # '../dataset/imagenet-1k-0/'
     BATCH_SIZE = 256
     NUM_CLASSES = 10
     LR = 1e-3
     EPOCHS = 20
-    data_perc = 1.00
-    IMG_SIZE = 32
+    data_perc = 1.0
+    IMG_SIZE = 64
+    PATIENCE = 5
+    CHECKPOINT_PATH = "best_SUPERVISED_1_0.pth"
 
-
-    train_dataset, val_dataset = load_cifrar_10(IMG_SIZE)
+    train_dataset, val_dataset = load_dataset(IMG_SIZE, DATA_DIR, 'custom')
 
     # Split the dataset
     if data_perc < 1.0:
-        gen = torch.Generator().manual_seed(7) # Random seed
-        _, down_stream = torch.utils.data.random_split(range(len(train_dataset)), [1-data_perc, data_perc], generator=gen) # split 80-20
+        gen = torch.Generator().manual_seed(7)  # Random seed
+        _, down_stream = torch.utils.data.random_split(range(len(train_dataset)), [
+                                                       1 - data_perc, data_perc], generator=gen)  # split 80-20
         train_dataset = Subset(train_dataset, down_stream.indices)
     else:
         train_dataset = train_dataset
 
-
-
-    print(len(val_dataset))
+    print(len(train_dataset))
     train_sampler = DistributedSampler(train_dataset, shuffle=True)
     val_sampler = DistributedSampler(val_dataset, shuffle=False)
 
     # 4. Create Loaders
-    loader = DataLoader(
+    train_loader = DataLoader(
         train_dataset,
         batch_size=BATCH_SIZE,
         num_workers=4,
@@ -100,13 +100,15 @@ def main():
     # val_dataset = datasets.ImageFolder(os.path.join(DATA_DIR, 'val'), transform=transform)
     # val_loader = DataLoader(val_dataset, batch_size=BATCH_SIZE, shuffle=False, num_workers=4, pin_memory=True)
 
+    # model = create_AlexNet(NUM_CLASSES, pretrained=True)
+    # model = get_linear_model("best_contrastive_model_IMAGENET-64-FULL.pth",
+    #                         NUM_CLASSES, type='contrastive', freeze=False)
 
-    # model = get_linear_model("best_model.pth", NUM_CLASSES, type='rotational')
     # model = TinyAlexNet()
-    model = TinyCNN()
+    model = TinyCNN(NUM_CLASSES)
 
-    if rank==0:
-        summary(model, (1, 3, 32, 32))
+    if rank == 0:
+        summary(model, (1, 3, 64, 64))
     model = model.to(rank)
     # model = torch.nn.parallel.DistributedDataParallel(model, device_ids=[rank])
     # model = create_AlexNet(500).to(rank)
@@ -114,21 +116,24 @@ def main():
 
     criterion = nn.CrossEntropyLoss()
     # optimizer = optim.Adam(model.module.projector.parameters(), lr=LR)
-    optimizer = optim.Adam(filter(lambda p: p.requires_grad, model.parameters()), lr=LR)
-
+    optimizer = optim.Adam(
+        filter(lambda p: p.requires_grad, model.parameters()), lr=LR)
 
     # Track metrics
     train_losses, val_losses = [], []
     train_accs, val_accs = [], []
 
+    best_val_loss = float('inf')
+    patience_counter = 0
 
     model.train()
     for epoch in range(EPOCHS):
-        loop = tqdm(loader, desc=f"Epoch {epoch+1}/{EPOCHS} [Train]", leave=False)
+        loop = tqdm(
+            train_loader, desc=f"Epoch {epoch+1}/{EPOCHS} [Train]", leave=False)
 
-        total_train_loss = 0.0
-        correct_train = 0
-        total_train = 0
+        local_train_loss = 0.0
+        local_correct = 0
+        local_total = 0
 
         train_sampler.set_epoch(epoch)
         for imgs, labels in loop:
@@ -136,39 +141,50 @@ def main():
 
             labels_on_hot = F.one_hot(labels, num_classes=NUM_CLASSES).float()
 
-            optimizer.zero_grad()
+            optimizer.zero_grad(set_to_none=True)
             outputs = model(imgs)
             loss = criterion(outputs, labels_on_hot)
             loss.backward()
             optimizer.step()
 
-            total_train_loss += loss.item() * imgs.size(0)
+            local_train_loss += loss.item() * imgs.size(0)
             _, preds = torch.max(outputs, 1)
+            local_correct += (preds == labels).sum().item()
+            local_total += labels.size(0)
 
-            correct_train += (preds == labels).sum().item()
-            # if rank == 0:
-                # print((preds == labels).sum().item())
-            total_train += labels.size(0)
+        # --- Synchronize Training Metrics ---
+        metrics = torch.tensor(
+            [local_train_loss, local_correct, local_total], device=rank)
+        dist.all_reduce(metrics, op=dist.ReduceOp.SUM)
 
-        avg_train_loss = total_train_loss / total_train
-        train_acc = correct_train / total_train
+        global_loss = metrics[0].item() / metrics[2].item()
+        global_acc = metrics[1].item() / metrics[2].item()
 
-        # --- Validation Loop (all ranks compute, but sync not needed for metric reporting) ---
-        val_loss, val_acc = evaluate(model, val_loader, criterion, rank, NUM_CLASSES)
+        # --- Validation Loop ---
+        val_loss, val_acc = evaluate(
+            model, val_loader, criterion, rank, NUM_CLASSES)
+
+        # --- Early Stopping Logic (Rank 0 controls, then broadcasts) ---
+        stop_signal = torch.tensor(0, device=rank)  # 0 = continue, 1 = stop
 
         if rank == 0:
-            train_losses.append(avg_train_loss)
-            train_accs.append(train_acc)
+            print(
+                f"Epoch {epoch+1}: Train Loss: {global_loss:.4f} | Acc: {global_acc:.4f} | Val Loss: {val_loss:.4f} | Val Acc: {val_acc:.4f}")
+
+            if val_loss < best_val_loss:
+                best_val_loss = val_loss
+                patience_counter = 0
+                torch.save(model.module.state_dict(), CHECKPOINT_PATH)
+            else:
+                patience_counter += 1
+                if patience_counter >= PATIENCE:
+                    stop_signal += 1
+
+            train_losses.append(global_loss)
+            train_accs.append(global_acc)
             val_losses.append(val_loss)
             val_accs.append(val_acc)
 
-            print(f"Epoch {epoch+1}/{EPOCHS} | "
-                f"Train Loss: {avg_train_loss:.4f}, Acc: {train_acc:.4f} | "
-                f"Val Loss: {val_loss:.4f}, Acc: {val_acc:.4f}")
-
-            # Save best model based on val acc
-            if epoch == 0 or val_acc > max(val_accs[:-1]):
-                torch.save(model.module.state_dict(), f"finetuned_{data_perc}_model_best.pth")
     # PLOTTING
     # --- Plotting (only rank 0) ---
     if rank == 0:
@@ -212,7 +228,7 @@ def main():
 
     if rank == 0:
         final_validation_accuracy = val_accs[-1]
-        checkpoint_name = "best_contrastive_model_SUPERVISED.pth"
+        checkpoint_name = CHECKPOINT_PATH
 
         log_results_to_csv(
             filename="experiment_results.csv",
@@ -224,6 +240,7 @@ def main():
         print(f"Results logged to experiment_results.csv")
 
     torch.distributed.destroy_process_group()
+
 
 if __name__ == "__main__":
     main()

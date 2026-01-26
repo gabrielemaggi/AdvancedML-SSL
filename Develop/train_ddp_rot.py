@@ -69,7 +69,7 @@ def main():
     # full_data = datasets.CIFAR10(root="../dataset/", train=True, download=True)
     full_data = datasets.ImageFolder(DATA_DIR)
 
-    data_perc = 0.25
+    data_perc = 1.0
     # Subset the dataset
     if data_perc < 1.0:
         gen = torch.Generator().manual_seed(7) # Random seed
@@ -103,7 +103,7 @@ def main():
 
     # Model (pure logic) → then wrap with DDP
     model = RotationalCNN().to(rank)
-    if rank == 0: summary(model, (1, 3, 32, 32))
+    if rank == 0: summary(model, (1, 3, 64, 64))
     model = DDP(model, device_ids=[rank])
 
     optimizer = optim.Adam(model.parameters(), lr=LR)
@@ -132,7 +132,7 @@ def main():
 
             labels_on_hot = F.one_hot(labels, num_classes=NUM_CLASSES).float()
 
-            optimizer.zero_grad()
+            optimizer.zero_grad(set_to_none=True)
             outputs = model(imgs)
             loss = criterion(outputs, labels_on_hot)
             loss.backward()
@@ -157,12 +157,12 @@ def main():
         stop_signal = torch.tensor(0, device=rank) # 0 = continue, 1 = stop
 
         if rank == 0:
-            print(f"Epoch {epoch+1}: Train Loss: {global_loss:.4f} | Acc: {global_acc:.2f} | Val Loss: {val_loss:.4f}")
+            print(f"Epoch {epoch+1}: Train Loss: {global_loss:.4f} | Acc: {global_acc:.2f} | Val Loss: {val_loss:.4f} | Val Acc: {val_acc:.4f}" )
 
             if val_loss < best_val_loss:
                 best_val_loss = val_loss
                 patience_counter = 0
-                torch.save(model.module.state_dict(), "best_model.pth")
+                torch.save(model.module.state_dict(), "best_rotational_IMAGENET-64-FULL.pth")
             else:
                 patience_counter += 1
                 if patience_counter >= PATIENCE:
