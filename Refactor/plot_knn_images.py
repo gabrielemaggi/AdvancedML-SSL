@@ -8,7 +8,7 @@ from model import load_backbone_only
 from dataset import load_dataset
 
 
-def get_knn_filt(query_feat, gallery_feats, query_idx, k=5):
+def get_knn_excluding_self(query_feat, gallery_feats, query_idx, k=5):
     """Find k nearest neighbors excluding the query itself."""
     query_feat = F.normalize(query_feat, p=2, dim=1)
     gallery_feats = F.normalize(gallery_feats, p=2, dim=1)
@@ -20,7 +20,7 @@ def get_knn_filt(query_feat, gallery_feats, query_idx, k=5):
     return torch.tensor(filtered)
 
 
-def extract_features(backbone, dataloader, max_samples=3000, device='cpu'):
+def extract_features(backbone, dataloader, max_samples=3000, device='cpu', normalize=True):
     """
     Extract features using a backbone model.
 
@@ -29,6 +29,7 @@ def extract_features(backbone, dataloader, max_samples=3000, device='cpu'):
         dataloader: DataLoader for the dataset
         max_samples: Maximum number of samples to extract
         device: Device to run on
+        normalize: Whether to L2-normalize features (recommended for similarity)
 
     Returns:
         features: Tensor of extracted features
@@ -40,8 +41,13 @@ def extract_features(backbone, dataloader, max_samples=3000, device='cpu'):
     with torch.no_grad():
         for images, labels in dataloader:
             feats = backbone(images.to(device))
-            feats = torch.flatten(feats, 1).cpu()
-            features_list.append(feats)
+            feats = torch.flatten(feats, 1)
+
+            # L2 normalize features if requested
+            if normalize:
+                feats = F.normalize(feats, p=2, dim=1)
+
+            features_list.append(feats.cpu())
             labels_list.append(labels)
 
             if len(features_list) * dataloader.batch_size >= max_samples:
@@ -59,10 +65,48 @@ def compute_knn_for_queries(query_indices, gallery_feats, k=5):
 
     for q_idx in query_indices:
         q_feat = gallery_feats[q_idx].unsqueeze(0)
-        neighbors = get_knn_filt(q_feat, gallery_feats, q_idx, k=k)
+        neighbors = get_knn_excluding_self(q_feat, gallery_feats, q_idx, k=k)
         neighbor_indices_list.append(neighbors)
 
     return neighbor_indices_list
+
+
+def debug_knn_quality(query_indices, neighbor_indices_list, labels, k=5):
+    """
+    Print statistics about KNN quality to debug poor results.
+
+    Args:
+        query_indices: Query image indices
+        neighbor_indices_list: Neighbor indices for each query
+        labels: All labels
+        k: Number of neighbors
+    """
+    print("\n" + "=" * 60)
+    print("KNN QUALITY DEBUG")
+    print("=" * 60)
+
+    total_same_class = 0
+    total_neighbors = 0
+
+    for q_idx, neighbors in zip(query_indices, neighbor_indices_list):
+        query_label = labels[q_idx].item()
+        neighbor_labels = [labels[n.item()].item() for n in neighbors[:k]]
+        same_class = sum(1 for nl in neighbor_labels if nl == query_label)
+
+        print(f"\nQuery {q_idx} (class {query_label}):")
+        print(f"  Neighbor classes: {neighbor_labels}")
+        print(f"  Same class: {same_class}/{k} ({same_class/k*100:.1f}%)")
+
+        total_same_class += same_class
+        total_neighbors += k
+
+    accuracy = total_same_class / total_neighbors * 100
+    print(f"\n{'='*60}")
+    print(
+        f"Overall KNN Accuracy: {accuracy:.1f}% ({total_same_class}/{total_neighbors})")
+    print(f"{'='*60}\n")
+
+    return accuracy
 
 
 def plot_knn_grid(query_indices, neighbor_indices_list, dataset, model_name, k=5, save=True):
@@ -110,10 +154,16 @@ def visualize_knn_single_model(
     k=5,
     n_queries=5,
     max_samples=3000,
+    normalize_features=True,
+    debug=True,
     device='cpu'
 ):
     """
     Visualize KNN for a single model.
+
+    Args:
+        normalize_features: Whether to L2-normalize features (highly recommended)
+        debug: Whether to print KNN quality statistics
 
     Returns:
         query_indices used (for consistency across models)
@@ -134,11 +184,13 @@ def visualize_knn_single_model(
     print(f"Feature dimension: {feature_dim}")
 
     # Extract features
-    print("Extracting features...")
+    print(f"Extracting features (normalize={normalize_features})...")
     gallery_feats, gallery_labels = extract_features(
-        backbone, dataloader, max_samples=max_samples, device=device
+        backbone, dataloader, max_samples=max_samples, device=device, normalize=normalize_features
     )
     print(f"Gallery size: {len(gallery_feats)}")
+    print(
+        f"Feature stats - Mean: {gallery_feats.mean().item():.4f}, Std: {gallery_feats.std().item():.4f}")
 
     # Select query indices
     if query_indices is None:
@@ -152,6 +204,11 @@ def visualize_knn_single_model(
     print("Computing k-nearest neighbors...")
     neighbor_indices_list = compute_knn_for_queries(
         query_indices, gallery_feats, k=k)
+
+    # Debug KNN quality
+    if debug:
+        debug_knn_quality(
+            query_indices, neighbor_indices_list, gallery_labels, k=k)
 
     # Visualize
     print("Creating visualization...")
@@ -173,11 +230,17 @@ def visualize_knn_multiple_models(
     query_indices=None,
     max_samples=3000,
     batch_size=64,
+    normalize_features=True,
+    debug=True,
     device='cpu'
 ):
     """
     Visualize KNN for multiple models using the SAME query images.
     Each model gets its own saved image.
+
+    Args:
+        normalize_features: Whether to L2-normalize features (highly recommended)
+        debug: Whether to print KNN quality statistics for each model
     """
     print(f"\n{'='*70}")
     print(f"MULTI-MODEL KNN VISUALIZATION - {len(model_configs)} models")
@@ -204,6 +267,8 @@ def visualize_knn_multiple_models(
                 k=k,
                 n_queries=n_queries,
                 max_samples=max_samples,
+                normalize_features=normalize_features,
+                debug=debug,
                 device=device
             )
         except Exception as e:
@@ -214,10 +279,6 @@ def visualize_knn_multiple_models(
     print(f"All models used the same query images: {shared_query_indices}")
     print(f"{'='*70}\n")
 
-
-# =============================================================================
-# USAGE EXAMPLES
-# =============================================================================
 
 if __name__ == "__main__":
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -261,6 +322,8 @@ if __name__ == "__main__":
         n_queries=5,
         max_samples=3000,
         batch_size=64,
+        normalize_features=True,  # IMPORTANT: Enable normalization
+        debug=True,  # Enable debugging output
         device=device
     )
 
