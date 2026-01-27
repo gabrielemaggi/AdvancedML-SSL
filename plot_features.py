@@ -228,7 +228,6 @@ def visualize_tsne_multiple_models(
     print(f"{'='*70}\n")
 
 
-
 if __name__ == "__main__":
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Using device: {device}\n")
@@ -239,32 +238,34 @@ if __name__ == "__main__":
         'elephant', 'horse', 'sheep', 'spider', 'squirrel'
     ]
 
-    # Configure models to compare
     model_configs = [
         {
             'name': 'Contrastive_Pretrained',
             'model_type': 'contrastive',
-            'checkpoint_path': './Models/Best/best_contrastive_IMAGENET-64-FULL.pth',
-        },
-        {
-            'name': 'Contrastive_Finetuned',
-            'model_type': 'contrastive_linear',
-            'checkpoint_path': './Models/best_contrastive_SUPERVISED_1_0.pth',
+            'checkpoint_path': './Models/best_contrastive_IMAGENET-96-FULL-2.pth',
         },
         {
             'name': 'Rotational_Pretrained',
             'model_type': 'rotational',
-            'checkpoint_path': './Models/Best/best_rotational_IMAGENET-64-FULL.pth',
+            'checkpoint_path': './Models/best_rotational_IMAGENET-96-FULL.pth',
+
+        },
+        {
+            'name': 'Contrastive_Finetuned',
+            'model_type': 'contrastive_finetuned',
+            'checkpoint_path': './Models/finetuned_contrastive_unfrozen.pth',
         },
         {
             'name': 'Rotational_Finetuned',
-            'model_type': 'rotational_linear',
-            'checkpoint_path': './Models/SUP_best_rotational_IMAGENET-64-FULL.pth',
+            'model_type': 'rotational_finetuned',
+            'checkpoint_path': './Models/finetuned_rotational_unfrozen.pth',
+
         },
         {
-            'name': 'Supervised_TinyCNN',
+            'name': 'From Scratch',
             'model_type': 'tinycnn',
-            'checkpoint_path': './Models/Best/best_SUPERVISED_1_0.pth',
+            'checkpoint_path': './Models/finetuned_supervised_scratch.pth',
+
         }
     ]
 
