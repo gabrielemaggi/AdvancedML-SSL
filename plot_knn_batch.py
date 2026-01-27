@@ -541,17 +541,17 @@ if __name__ == "__main__":
         },
         {
             'name': 'Contrastive_Finetuned',
-            'model_type': 'contrastive_finetuned',
+            'model_type': 'contrastive_linear',
             'checkpoint_path': './Models/finetuned_contrastive_unfrozen.pth',
         },
         {
             'name': 'Rotational_Finetuned',
-            'model_type': 'rotational_finetuned',
+            'model_type': 'rotational_linear',
             'checkpoint_path': './Models/finetuned_rotational_unfrozen.pth',
 
         },
         {
-            'name': 'From Scratch',
+            'name': 'Supervised',
             'model_type': 'tinycnn',
             'checkpoint_path': './Models/finetuned_supervised_scratch.pth',
 

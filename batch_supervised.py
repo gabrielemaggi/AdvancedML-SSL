@@ -372,7 +372,7 @@ def main():
     model_configs = [
         # Supervised from scratch
         {
-            'name': 'Supervised_FromScratch',
+            'name': 'Supervised',
             'model': TinyCNN(num_classes=NUM_CLASSES),
             'save_path': './Models/finetuned_supervised_scratch.pth'
         },

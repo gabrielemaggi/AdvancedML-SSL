@@ -522,34 +522,6 @@ def visualize_knn_multiple_models(
 if __name__ == "__main__":
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    # Configure models to compare
-    model_configs = [
-        {
-            'name': 'Contrastive_Pretrained',
-            'model_type': 'contrastive',
-            'checkpoint_path': './Models/Best/best_contrastive_IMAGENET-64-FULL.pth',
-        },
-        {
-            'name': 'Contrastive_Finetuned',
-            'model_type': 'contrastive_linear',
-            'checkpoint_path': './Models/best_contrastive_SUPERVISED_1_0.pth',
-        },
-        {
-            'name': 'Rotational_Pretrained',
-            'model_type': 'rotational',
-            'checkpoint_path': './Models/Best/best_rotational_IMAGENET-64-FULL.pth',
-        },
-        {
-            'name': 'Rotational_Finetuned',
-            'model_type': 'rotational_linear',
-            'checkpoint_path': './Models/SUP_best_rotational_IMAGENET-64-FULL.pth',
-        },
-        {
-            'name': 'Supervised_TinyCNN',
-            'model_type': 'tinycnn',
-            'checkpoint_path': './Models/Best/best_SUPERVISED_1_0.pth',
-        }
-    ]
     model_configs = [
         {
             'name': 'Contrastive_Pretrained',
@@ -564,29 +536,46 @@ if __name__ == "__main__":
         },
         {
             'name': 'Contrastive_Finetuned',
-            'model_type': 'contrastive',
+            'model_type': 'contrastive_linear',
             'checkpoint_path': './Models/finetuned_contrastive_unfrozen.pth',
         },
         {
             'name': 'Rotational_Finetuned',
-            'model_type': 'rotational',
+            'model_type': 'rotational_linear',
             'checkpoint_path': './Models/finetuned_rotational_unfrozen.pth',
 
         },
         {
-            'name': 'From Scratch',
+            'name': 'Supervised',
             'model_type': 'tinycnn',
             'checkpoint_path': './Models/finetuned_supervised_scratch.pth',
 
         }
     ]
+
+    accuracy_results = evaluate_multiple_models_knn(
+        model_configs=model_configs,
+        img_size=96,
+        data_dir='../dataset/animal-10/',
+        dataset_type='custom',
+        k_values=[1, 5, 10, 20, 50],
+        max_samples=None,
+        batch_size=64,
+        device=device
+    )
+
+    plot_knn_accuracy_comparison(
+        results=accuracy_results,
+        save=True
+    )
+
     # Run visualization
     visualize_knn_multiple_models(
         model_configs=model_configs,
         img_size=96,
         data_dir='../dataset/animal-10/',
         dataset_type='custom',
-        k=10,
+        k=5,
         n_queries=5,
         max_samples=500,
         batch_size=64,
@@ -594,6 +583,7 @@ if __name__ == "__main__":
         debug=True,  # Enable debugging output
         device=device
     )
+
     """
     data_dir = '../dataset/imagenet-1k-0/'
     dataset_type = 'custom'

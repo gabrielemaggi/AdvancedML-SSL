@@ -234,8 +234,8 @@ if __name__ == "__main__":
 
     # Optional: Define class names for better legend
     class_names = [
-        'butterfly', 'cat', 'chicken', 'cow', 'dog',
-        'elephant', 'horse', 'sheep', 'spider', 'squirrel'
+        'cane', 'cavallo', 'elefante', 'farfalla', 'gallina',
+        'gatto', 'mucca', 'pecora', 'ragno', 'scoiattolo'
     ]
 
     model_configs = [
@@ -262,7 +262,7 @@ if __name__ == "__main__":
 
         },
         {
-            'name': 'From Scratch',
+            'name': 'Supervised',
             'model_type': 'tinycnn',
             'checkpoint_path': './Models/finetuned_supervised_scratch.pth',
 
