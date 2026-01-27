@@ -1,0 +1,13 @@
+model,data_percentage,n_samples,best_val_acc,best_val_loss,total_time_min
+Supervised,0.10,2094,0.5162,1.3917,1.24
+Supervised,0.25,5236,0.6488,1.0343,1.83
+Supervised,0.50,10472,0.7217,0.8442,2.85
+Supervised,1.00,20944,0.7953,0.6507,4.61
+Contrastive_Unfrozen,0.10,2094,0.7147,0.8616,1.24
+Contrastive_Unfrozen,0.25,5236,0.7947,0.6350,1.76
+Contrastive_Unfrozen,0.50,10472,0.8258,0.5497,2.05
+Contrastive_Unfrozen,1.00,20944,0.8627,0.4652,3.35
+Rotational_Unfrozen,0.10,2094,0.6912,0.8994,1.24
+Rotational_Unfrozen,0.25,5236,0.7899,0.6564,1.66
+Rotational_Unfrozen,0.50,10472,0.8277,0.5426,1.88
+Rotational_Unfrozen,1.00,20944,0.8562,0.4721,2.97
