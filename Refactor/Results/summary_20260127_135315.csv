@@ -1,0 +1,6 @@
+model,best_val_acc,best_val_loss,total_time_min
+Supervised_FromScratch,0.7783,0.7361,3.95
+Contrastive_Frozen,0.5846,1.1940,3.48
+Contrastive_Unfrozen,0.8663,0.4367,2.98
+Rotational_Frozen,0.4964,1.4353,3.50
+Rotational_Unfrozen,0.8575,0.4640,3.07

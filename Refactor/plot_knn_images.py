@@ -569,20 +569,20 @@ if __name__ == "__main__":
         img_size=96,
         data_dir='../dataset/animal-10/',
         dataset_type='custom',
-        k=5,
+        k=10,
         n_queries=5,
-        max_samples=3000,
+        max_samples=500,
         batch_size=64,
         normalize_features=True,  # IMPORTANT: Enable normalization
         debug=True,  # Enable debugging output
         device=device
     )
 
-    data_dir = '../dataset/animal-10/'
+    data_dir = '../dataset/imagenet-1k-0/'
     dataset_type = 'custom'
-    batch_size = 64
+    batch_size = 128
     backbone, _ = load_backbone_only(
-        'rotational', './Models/best_rotational_IMAGENET-96-FULL.pth', device=device)
+        'rotational', './Models/best_rotational_IMAGENET-96-FULL-2.pth', device=device)
     _, val_dataset = load_dataset(96, data_dir, dataset_type)
     val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False)
     results = evaluate_knn_accuracy(
