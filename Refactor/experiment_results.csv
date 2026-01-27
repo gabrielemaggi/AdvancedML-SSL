@@ -1,3 +1,5 @@
 data_perc,checkpoint_path,final_accuracy
 1.0,best_c_model_ANIM10-64-FULL.pth,0.7023
 1.0,best_rotational_ANIM10-64-FULL.pth,0.6530
+0.25,./Models/best_contrastive_IMAGENET-96-FULL.pth,0.7968
+1.0,./Models/best_contrastive_IMAGENET-96-FULL.pth,0.8543

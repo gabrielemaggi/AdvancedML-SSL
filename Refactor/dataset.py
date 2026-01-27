@@ -1,7 +1,7 @@
 import torch
 from torch.utils.data import Dataset, Subset
-from torchvision import datasets, transforms
-import torchvision.transforms.functional as TF
+from torchvision import datasets
+from torchvision.transforms import v2
 import random
 import numpy as np
 from torch.nn.parallel import DistributedDataParallel as DDP
@@ -44,7 +44,7 @@ class RotationDataset(Dataset):
         angle = angles[label]
 
         if angle != 0:
-            img = TF.rotate(img, angle)
+            img = v2.functional.rotate(img, angle)
 
         return img, label
 
@@ -58,7 +58,7 @@ class DownstreamDataset(Dataset):
         return len(self.base_dataset)
 
     def __getitem__(self, idx):
-        img, label = self.base_dataset[idx]  # Ignore original label
+        img, label = self.base_dataset[idx]
 
         if self.transform:
             img = self.transform(img)
@@ -66,48 +66,94 @@ class DownstreamDataset(Dataset):
         return img, label
 
 
-def get_transforms(IMG_HEIGHT, IMG_WIDTH):
-    return transforms.Compose([
-        transforms.Resize((IMG_HEIGHT, IMG_WIDTH)),
-        transforms.RandomResizedCrop(IMG_WIDTH, scale=(0.2, 1.0)),
-        transforms.RandomHorizontalFlip(p=0.5),
-        transforms.RandomApply(
-            [transforms.ColorJitter(0.4, 0.4, 0.4, 0.1)], p=0.8),
-        transforms.RandomGrayscale(p=0.2),
-        transforms.ToTensor(),
-        transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[
-                             0.229, 0.224, 0.225])
-    ])
+def get_transforms(IMG_HEIGHT, IMG_WIDTH, rotation=True):
+    blur_kernel_size = int(IMG_HEIGHT * 0.1)
+    if blur_kernel_size % 2 == 0:
+        blur_kernel_size += 1
+    if rotation:
+        trasform = v2.Compose([
+            v2.RandomResizedCrop(size=(IMG_HEIGHT, IMG_WIDTH),
+                                 scale=(0.15, 1.0), antialias=True),
+            v2.RandomHorizontalFlip(p=0.8),
+            v2.RandomApply(
+                transforms=[v2.ColorJitter(
+                    brightness=0.4, contrast=0.4, saturation=0.4, hue=0.1)],
+                p=0.5
+            ),
+            v2.RandomGrayscale(p=0.2),
+            v2.RandomApply(
+                transforms=[v2.GaussianBlur(
+                    kernel_size=blur_kernel_size, sigma=(0.1, 2.0))],
+                p=0.3
+            ),
+            v2.RandomRotation(degrees=(0, 180)),
+            v2.RandomApply(
+                transforms=[v2.RandomSolarize(threshold=0.5)],
+                p=0.1
+            ),
+            v2.ToImage(),  # Convert to tensor image
+            # Convert to float32 and scale to [0, 1]
+            v2.ToDtype(torch.float32, scale=True),
+            v2.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
+        ])
+    else:
+        trasform = v2.Compose([
+            v2.RandomResizedCrop(size=(IMG_HEIGHT, IMG_WIDTH),
+                                 scale=(0.15, 1.0), antialias=True),
+            v2.RandomHorizontalFlip(p=0.8),
+            v2.RandomApply(
+                transforms=[v2.ColorJitter(
+                    brightness=0.4, contrast=0.4, saturation=0.4, hue=0.1)],
+                p=0.5
+            ),
+            v2.RandomGrayscale(p=0.2),
+            v2.RandomApply(
+                transforms=[v2.GaussianBlur(
+                    kernel_size=blur_kernel_size, sigma=(0.1, 2.0))],
+                p=0.3
+            ),
+            v2.RandomApply(
+                transforms=[v2.RandomSolarize(threshold=0.5)],
+                p=0.1
+            ),
+            v2.ToImage(),  # Convert to tensor image
+            # Convert to float32 and scale to [0, 1]
+            v2.ToDtype(torch.float32, scale=True),
+            v2.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
+        ])
+    return trasform
 
 
 def get_val_transforms(IMG_HEIGHT, IMG_WIDTH):
-    return transforms.Compose([
-        transforms.Resize((IMG_HEIGHT, IMG_WIDTH)),
-        transforms.ToTensor(),
-        transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[
-                             0.229, 0.224, 0.225])
+    return v2.Compose([
+        v2.Resize(size=(IMG_HEIGHT, IMG_WIDTH), antialias=True),
+        v2.ToImage(),
+        v2.ToDtype(torch.float32, scale=True),
+        v2.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
     ])
 
 
-def load_dataset(IMG_SIZE, DATA_DIR=None, dataset='cifrar-10'):
+def load_dataset(IMG_SIZE, DATA_DIR=None, dataset='cifar-10'):
 
-    train_transform = transforms.Compose([
-        transforms.Resize((IMG_SIZE, IMG_SIZE)),
-        transforms.RandomHorizontalFlip(p=0.5),
-        transforms.RandomApply(
-            [transforms.ColorJitter(0.4, 0.4, 0.4, 0.1)], p=0.8),
-        transforms.RandomGrayscale(p=0.2),
-        transforms.ToTensor(),
-        transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[
-                             0.229, 0.224, 0.225])
+    train_transform = v2.Compose([
+        v2.Resize(size=(IMG_SIZE, IMG_SIZE), antialias=True),
+        v2.RandomHorizontalFlip(p=0.5),
+        v2.RandomApply(
+            transforms=[v2.ColorJitter(
+                brightness=0.4, contrast=0.4, saturation=0.4, hue=0.1)],
+            p=0.8
+        ),
+        v2.RandomGrayscale(p=0.2),
+        v2.ToImage(),
+        v2.ToDtype(torch.float32, scale=True),
+        v2.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
     ])
 
     val_transform = get_val_transforms(IMG_SIZE, IMG_SIZE)
 
-    if dataset == 'cifrar-10':
+    if dataset == 'cifar-10':  # Fixed typo from 'cifrar-10'
         full_data = datasets.CIFAR10(
             root="../dataset/", train=True, download=True)
-        # val_data_full   = datasets.CIFAR10(root="../dataset/", train=True, download=True, transform=val_transform)
     elif dataset == 'custom':
         full_data = datasets.ImageFolder(DATA_DIR)
 

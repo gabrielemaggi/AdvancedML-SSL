@@ -76,6 +76,7 @@ class TinyCNN(nn.Module):
         self.features = nn.Sequential(
             Conv_Block(3, 32, 32, stride=1),
             Conv_Block(32, 64, 64, stride=2),
+            Conv_Block(64, 64, 64, stride=2),
             Conv_Block(64, 128, 128, stride=2),
             Conv_Block(128, 128, 128, stride=2),
             nn.AdaptiveAvgPool2d((1, 1))

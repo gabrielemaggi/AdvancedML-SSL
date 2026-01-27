@@ -41,18 +41,18 @@ def main():
     rank = setup_ddp()
 
     # Config
-    DATA_DIR = '../dataset/animal-10'
+    DATA_DIR = '../dataset/imagenet-1k-0'
     BATCH_SIZE_PER_GPU = 128
     EPOCHS = 100
     PATIENCE = 10
     LR = 1e-3
-    IMG_SIZE = 64
+    IMG_SIZE = 96
     NUM_CLASSES = 4
     DATA_PERC = 1.0
-    OUT_FILE = "best_rotational_ANIM10-64-FULL.pth"
+    OUT_FILE = "best_rotational_IMAGENET-96-FULL.pth"
 
     # Data preparation
-    transform = get_transforms(IMG_SIZE, IMG_SIZE)
+    transform = get_transforms(IMG_SIZE, IMG_SIZE, rotation=False)
     full_data = datasets.ImageFolder(DATA_DIR)
 
     train_idx, val_idx, full_data = prepare_dataset_splits(

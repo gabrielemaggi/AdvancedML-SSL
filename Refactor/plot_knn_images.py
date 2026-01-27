@@ -146,6 +146,245 @@ def plot_knn_grid(query_indices, neighbor_indices_list, dataset, model_name, k=5
     plt.close()
 
 
+def evaluate_knn_accuracy(
+    backbone,
+    dataloader,
+    k_values=[1, 5, 10, 20],
+    max_samples=None,
+    device='cpu'
+):
+    """
+    Evaluate KNN classification accuracy on the full validation set.
+
+    Args:
+        backbone: Backbone model for feature extraction
+        dataloader: DataLoader for the dataset
+        k_values: List of k values to evaluate
+        max_samples: Maximum samples to evaluate (None = all)
+        device: Device to run on
+
+    Returns:
+        dict: Accuracy for each k value
+    """
+    print("\n" + "=" * 60)
+    print("KNN ACCURACY EVALUATION")
+    print("=" * 60)
+
+    # Extract features
+    print("Extracting features from validation set...")
+    features_list, labels_list = [], []
+
+    backbone.eval()
+    with torch.no_grad():
+        for images, labels in dataloader:
+            feats = backbone(images.to(device))
+            feats = torch.flatten(feats, 1)
+            feats = F.normalize(feats, p=2, dim=1)  # Always normalize for KNN
+
+            features_list.append(feats.cpu())
+            labels_list.append(labels)
+
+            if max_samples and len(features_list) * dataloader.batch_size >= max_samples:
+                break
+
+    features = torch.cat(features_list)
+    labels = torch.cat(labels_list)
+
+    if max_samples:
+        features = features[:max_samples]
+        labels = labels[:max_samples]
+
+    n_samples = len(features)
+    print(f"Total samples: {n_samples}")
+
+    # Move to device for faster computation
+    features = features.to(device)
+    labels = labels.to(device)
+
+    # Compute pairwise similarities
+    print("Computing similarity matrix...")
+    similarities = torch.mm(features, features.t())
+
+    # Evaluate for each k
+    results = {}
+    max_k = max(k_values)
+
+    print(f"\nEvaluating KNN accuracy for k in {k_values}...")
+
+    # Get top-k neighbors for all samples at once (excluding self)
+    # Set diagonal to -inf to exclude self-similarity
+    similarities.fill_diagonal_(-float('inf'))
+    _, top_k_indices = torch.topk(similarities, k=max_k, dim=1)
+
+    for k in k_values:
+        correct = 0
+
+        for i in range(n_samples):
+            # Get k nearest neighbors
+            neighbor_indices = top_k_indices[i, :k]
+            neighbor_labels = labels[neighbor_indices]
+
+            # Majority voting
+            predicted_label = torch.mode(neighbor_labels)[0]
+
+            if predicted_label == labels[i]:
+                correct += 1
+
+        accuracy = (correct / n_samples) * 100
+        results[k] = accuracy
+        print(f"  k={k:2d}: {accuracy:6.2f}% ({correct}/{n_samples})")
+
+    print("=" * 60 + "\n")
+
+    return results
+
+
+def evaluate_multiple_models_knn(
+    model_configs,
+    img_size=64,
+    data_dir='../dataset/animal-10/',
+    dataset_type='custom',
+    k_values=[1, 5, 10, 20],
+    max_samples=None,
+    batch_size=64,
+    device='cpu'
+):
+    """
+    Evaluate KNN accuracy for multiple models on the full validation set.
+
+    Args:
+        model_configs: List of model configurations
+        img_size: Image size
+        data_dir: Dataset directory
+        dataset_type: Type of dataset
+        k_values: List of k values to evaluate
+        max_samples: Maximum samples to evaluate (None = all)
+        batch_size: Batch size for feature extraction
+        device: Device to run on
+
+    Returns:
+        dict: Results for each model {model_name: {k: accuracy}}
+    """
+    print(f"\n{'='*70}")
+    print(f"MULTI-MODEL KNN ACCURACY EVALUATION - {len(model_configs)} models")
+    print(f"{'='*70}\n")
+
+    # Setup dataset
+    print("Loading dataset...")
+    _, val_dataset = load_dataset(img_size, data_dir, dataset_type)
+    val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False)
+    print(f"Dataset size: {len(val_dataset)}\n")
+
+    all_results = {}
+
+    # Evaluate each model
+    for i, config in enumerate(model_configs, 1):
+        model_name = config.get('name', f'model_{i}')
+        print(f"[{i}/{len(model_configs)}] Evaluating: {model_name}")
+        print("-" * 60)
+
+        try:
+            # Load backbone
+            backbone, feature_dim = load_backbone_only(
+                model_type=config['model_type'],
+                checkpoint_path=config.get('checkpoint_path'),
+                device=device,
+                verbose=False
+            )
+            print(f"Feature dimension: {feature_dim}")
+
+            # Evaluate KNN accuracy
+            results = evaluate_knn_accuracy(
+                backbone=backbone,
+                dataloader=val_loader,
+                k_values=k_values,
+                max_samples=max_samples,
+                device=device
+            )
+
+            all_results[model_name] = results
+
+        except Exception as e:
+            print(f"✗ Error evaluating {model_name}: {e}\n")
+            all_results[model_name] = None
+
+    # Print summary table
+    print(f"\n{'='*70}")
+    print("SUMMARY: KNN ACCURACY COMPARISON")
+    print(f"{'='*70}")
+
+    # Header
+    header = f"{'Model':<30}"
+    for k in k_values:
+        header += f" | k={k:2d}"
+    print(header)
+    print("-" * 70)
+
+    # Results
+    for model_name, results in all_results.items():
+        if results is None:
+            row = f"{model_name:<30} | ERROR"
+        else:
+            row = f"{model_name:<30}"
+            for k in k_values:
+                row += f" | {results[k]:5.1f}%"
+        print(row)
+
+    print("=" * 70 + "\n")
+
+    return all_results
+
+
+def plot_knn_accuracy_comparison(results, save=True):
+    """
+    Plot KNN accuracy comparison across models.
+
+    Args:
+        results: Results from evaluate_multiple_models_knn
+        save: Whether to save the plot
+    """
+    import matplotlib.pyplot as plt
+
+    # Filter out failed models
+    valid_results = {name: res for name,
+                     res in results.items() if res is not None}
+
+    if not valid_results:
+        print("No valid results to plot")
+        return
+
+    # Extract data
+    model_names = list(valid_results.keys())
+    k_values = sorted(list(valid_results[model_names[0]].keys()))
+
+    # Create plot
+    plt.figure(figsize=(12, 6))
+
+    for model_name in model_names:
+        accuracies = [valid_results[model_name][k] for k in k_values]
+        plt.plot(k_values, accuracies, marker='o',
+                 linewidth=2, label=model_name)
+
+    plt.xlabel('k (Number of Neighbors)', fontsize=12)
+    plt.ylabel('Accuracy (%)', fontsize=12)
+    plt.title('KNN Classification Accuracy Comparison',
+              fontsize=14, fontweight='bold')
+    plt.legend(loc='best', fontsize=10)
+    plt.grid(True, alpha=0.3)
+    plt.xticks(k_values)
+    plt.ylim(0, 100)
+
+    plt.tight_layout()
+
+    if save:
+        filename = "knn_accuracy_comparison.png"
+        plt.savefig(filename, dpi=150, bbox_inches='tight')
+        print(f"✓ Saved: {filename}")
+
+    plt.show()
+    plt.close()
+
+
 def visualize_knn_single_model(
     model_config,
     dataset,
@@ -311,11 +550,23 @@ if __name__ == "__main__":
             'checkpoint_path': './Models/Best/best_SUPERVISED_1_0.pth',
         }
     ]
+    model_configs = [
+        {
+            'name': 'Contrastive_Pretrained',
+            'model_type': 'contrastive',
+            'checkpoint_path': './Models/best_contrastive_IMAGENET-96-FULL-2.pth',
+        },
+        {
+            'name': 'Rotational_Pretrained',
+            'model_type': 'rotational',
+            'checkpoint_path': './Models/best_rotational_IMAGENET-96-FULL.pth',
 
+        }
+    ]
     # Run visualization
     visualize_knn_multiple_models(
         model_configs=model_configs,
-        img_size=64,
+        img_size=96,
         data_dir='../dataset/animal-10/',
         dataset_type='custom',
         k=5,
@@ -324,6 +575,20 @@ if __name__ == "__main__":
         batch_size=64,
         normalize_features=True,  # IMPORTANT: Enable normalization
         debug=True,  # Enable debugging output
+        device=device
+    )
+
+    data_dir = '../dataset/animal-10/'
+    dataset_type = 'custom'
+    batch_size = 64
+    backbone, _ = load_backbone_only(
+        'rotational', './Models/best_rotational_IMAGENET-96-FULL.pth', device=device)
+    _, val_dataset = load_dataset(96, data_dir, dataset_type)
+    val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False)
+    results = evaluate_knn_accuracy(
+        backbone=backbone,
+        dataloader=val_loader,
+        k_values=[1, 5, 10, 20],
         device=device
     )
 
