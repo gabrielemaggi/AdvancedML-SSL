@@ -1,0 +1,58 @@
+Model: contrastive_linear
+Total parameters: 690,634
+Trainable parameters: 1,290
+Backbone frozen: Yes
+Model: contrastive_linear
+Total parameters: 690,634
+Trainable parameters: 1,290
+Backbone frozen: Yes
+Model: contrastive_linear
+Total parameters: 690,634
+Trainable parameters: 1,290
+Backbone frozen: Yes
+Model: contrastive_linear
+Total parameters: 690,634
+Trainable parameters: 690,634
+Model: contrastive_linear
+Total parameters: 690,634
+Trainable parameters: 690,634
+Model: contrastive_linear
+Total parameters: 690,634
+Trainable parameters: 690,634
+Model: rotational_linear
+Total parameters: 690,634
+Trainable parameters: 1,290
+Backbone frozen: Yes
+Model: rotational_linear
+Total parameters: 690,634
+Trainable parameters: 1,290
+Backbone frozen: Yes
+Model: rotational_linear
+Total parameters: 690,634
+Trainable parameters: 1,290
+Backbone frozen: Yes
+Model: rotational_linear
+Total parameters: 690,634
+Trainable parameters: 690,634
+Model: rotational_linear
+Total parameters: 690,634
+Trainable parameters: 690,634
+Model: rotational_linear
+Total parameters: 690,634
+Trainable parameters: 690,634
+
+
+======================================================================
+GENERATING FINAL COMPARISON
+======================================================================
+
+Model                          Best Val Acc    Best Val Loss   Time (min)
+------------------------------------------------------------------------
+Supervised_FromScratch         0.7897          0.6588          3.46
+Contrastive_Frozen             0.5856          1.1939          3.51
+Contrastive_Unfrozen           0.8636          0.4449          2.98
+Rotational_Frozen              0.4998          1.4368          3.51
+Rotational_Unfrozen            0.8528          0.4767          3.07
+------------------------------------------------------------------------
+
+🏆 Best Model: Contrastive_Unfrozen (Acc: 0.8636)
