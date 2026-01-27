@@ -561,6 +561,23 @@ if __name__ == "__main__":
             'model_type': 'rotational',
             'checkpoint_path': './Models/best_rotational_IMAGENET-96-FULL.pth',
 
+        },
+        {
+            'name': 'Contrastive_Finetuned',
+            'model_type': 'contrastive',
+            'checkpoint_path': './Models/finetuned_contrastive_unfrozen.pth',
+        },
+        {
+            'name': 'Rotational_Finetuned',
+            'model_type': 'rotational',
+            'checkpoint_path': './Models/finetuned_rotational_unfrozen.pth',
+
+        },
+        {
+            'name': 'From Scratch',
+            'model_type': 'tinycnn',
+            'checkpoint_path': './Models/finetuned_supervised_scratch.pth',
+
         }
     ]
     # Run visualization
@@ -577,7 +594,7 @@ if __name__ == "__main__":
         debug=True,  # Enable debugging output
         device=device
     )
-
+    """
     data_dir = '../dataset/imagenet-1k-0/'
     dataset_type = 'custom'
     batch_size = 128
@@ -593,7 +610,7 @@ if __name__ == "__main__":
     )
 
     # Optional: Use specific query images
-    """
+
     custom_queries = np.array([42, 123, 456, 789, 1001])
 
     visualize_knn_multiple_models(

@@ -352,93 +352,56 @@ def load_backbone_only(
     device='cpu',
     verbose=True
 ):
-    """
-    Load only the backbone (feature extractor) of a model, discarding the classifier.
-    Useful for feature extraction, KNN, t-SNE visualization, etc.
-
-    Args:
-        model_type (str): Type of model ('contrastive', 'contrastive_linear',
-                         'rotational', 'rotational_linear', 'tinycnn',
-                         'tinyalexnet', 'alexnet', 'alexnet_pretrained')
-        checkpoint_path (str): Path to checkpoint file
-        device (str): Device to load on
-        verbose (bool): Print information
-
-    Returns:
-        backbone: nn.Module containing only the feature extractor
-        feature_dim: int, dimension of the output features
-
-    Examples:
-        # Load backbone from contrastive model
-        backbone, feat_dim = load_backbone_only('contrastive', 'model.pth')
-
-        # Load backbone from finetuned model
-        backbone, feat_dim = load_backbone_only('contrastive_linear', 'finetuned.pth')
-
-        # Use for feature extraction
-        with torch.no_grad():
-            features = backbone(images)
-            features = torch.flatten(features, 1)  # [batch, feature_dim]
-    """
-
     backbone = None
     feature_dim = None
 
-    # Load the full model first
-    if model_type in ['contrastive', 'contrastive_linear', 'contrastive_transfer']:
-        # For contrastive models
-        if model_type == 'contrastive':
-            model = ContrastiveCNN()
-            if checkpoint_path:
-                state_dict = torch.load(checkpoint_path, map_location=device)
-                new_state_dict = {
-                    k.replace("module.", ""): v for k, v in state_dict.items()}
+    # Added 'contrastive_finetuned' to the list
+    if model_type in ['contrastive', 'contrastive_linear', 'contrastive_transfer', 'contrastive_finetuned']:
+
+        # Initialize base model structure
+        model = ContrastiveCNN()
+
+        if checkpoint_path:
+            state_dict = torch.load(checkpoint_path, map_location=device)
+            new_state_dict = {
+                k.replace("module.", ""): v for k, v in state_dict.items()}
+
+            if model_type == 'contrastive':
+                # Exact match loading for pure pre-trained models
                 model.load_state_dict(new_state_dict)
-        else:
-            # For finetuned models, we just need the backbone
-            model = ContrastiveCNN()
-            # Create a temporary linear head to match checkpoint structure
-            input_dim = model.projector[0].in_features
-            model.projector = nn.Sequential(
-                nn.Dropout(0.5), nn.Linear(input_dim, 10))
-            if checkpoint_path:
-                state_dict = torch.load(checkpoint_path, map_location=device)
-                new_state_dict = {
-                    k.replace("module.", ""): v for k, v in state_dict.items()}
-                # Only load backbone weights
+            else:
                 backbone_state = {
-                    k: v for k, v in new_state_dict.items() if k.startswith('backbone')}
-                model.load_state_dict(backbone_state, strict=False)
+                    k.replace('backbone.', ''): v
+                    for k, v in new_state_dict.items()
+                    if k.startswith('backbone.')
+                }
+                model.backbone.load_state_dict(backbone_state)
 
         backbone = model.backbone
-        feature_dim = 128  # TinyCNN backbone output
+        feature_dim = 128  # TinyCNN output
 
-    elif model_type in ['rotational', 'rotational_linear', 'rotational_transfer']:
-        # For rotational models
-        if model_type == 'rotational':
-            model = RotationalCNN()
-            if checkpoint_path:
-                state_dict = torch.load(checkpoint_path, map_location=device)
-                new_state_dict = {
-                    k.replace("module.", ""): v for k, v in state_dict.items()}
+    elif model_type in ['rotational', 'rotational_linear', 'rotational_transfer', 'rotational_finetuned']:
+
+        model = RotationalCNN()
+
+        if checkpoint_path:
+            state_dict = torch.load(checkpoint_path, map_location=device)
+            new_state_dict = {
+                k.replace("module.", ""): v for k, v in state_dict.items()}
+
+            if model_type == 'rotational':
                 model.load_state_dict(new_state_dict)
-        else:
-            # For finetuned models
-            model = RotationalCNN()
-            input_dim = model.projector[0].in_features
-            model.projector = nn.Sequential(
-                nn.Dropout(0.5), nn.Linear(input_dim, 10))
-            if checkpoint_path:
-                state_dict = torch.load(checkpoint_path, map_location=device)
-                new_state_dict = {
-                    k.replace("module.", ""): v for k, v in state_dict.items()}
-                # Only load backbone weights
+            else:
+                # Strict backbone loading for finetuned versions
                 backbone_state = {
-                    k: v for k, v in new_state_dict.items() if k.startswith('backbone')}
-                model.load_state_dict(backbone_state, strict=False)
+                    k.replace('backbone.', ''): v
+                    for k, v in new_state_dict.items()
+                    if k.startswith('backbone.')
+                }
+                model.backbone.load_state_dict(backbone_state)
 
         backbone = model.backbone
-        feature_dim = 128  # TinyCNN backbone output
+        feature_dim = 128
 
     elif model_type == 'tinycnn':
         model = TinyCNN(num_classes=10)
@@ -468,7 +431,6 @@ def load_backbone_only(
                 model.load_state_dict(features_state, strict=False)
 
         backbone = model.features
-        # AlexNet features output (for 224x224 input)
         feature_dim = 256 * 6 * 6
 
     else:
@@ -477,17 +439,12 @@ def load_backbone_only(
     backbone = backbone.to(device)
     backbone.eval()
 
-    # Freeze all parameters
     for param in backbone.parameters():
         param.requires_grad = False
 
     if verbose:
-        total_params = sum(p.numel() for p in backbone.parameters())
         print(f"Backbone loaded: {model_type}")
         print(f"Feature dimension: {feature_dim}")
-        print(f"Parameters: {total_params:,}")
-        if checkpoint_path:
-            print(f"Checkpoint: {checkpoint_path}")
 
     return backbone, feature_dim
 
