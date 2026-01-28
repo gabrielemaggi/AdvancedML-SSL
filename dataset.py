@@ -66,60 +66,37 @@ class DownstreamDataset(Dataset):
         return img, label
 
 
-def get_transforms(IMG_HEIGHT, IMG_WIDTH, rotation=True):
+def get_transforms(IMG_HEIGHT, IMG_WIDTH, rotation=None):
+    # Rotation param deprecated
+
     blur_kernel_size = int(IMG_HEIGHT * 0.1)
     if blur_kernel_size % 2 == 0:
         blur_kernel_size += 1
-    if rotation:
-        trasform = v2.Compose([
-            v2.RandomResizedCrop(size=(IMG_HEIGHT, IMG_WIDTH),
-                                 scale=(0.08, 1.0), antialias=True),
-            v2.RandomHorizontalFlip(p=0.6),
-            v2.RandomApply(
-                transforms=[v2.ColorJitter(
-                    brightness=0.8, contrast=0.8, saturation=0.8, hue=0.2)],
-                p=0.8
-            ),
-            v2.RandomGrayscale(p=0.2),
-            v2.RandomApply(
-                transforms=[v2.GaussianBlur(
-                    kernel_size=blur_kernel_size, sigma=(0.1, 2.0))],
-                p=0.3
-            ),
-            v2.RandomApply(
-                transforms=[v2.RandomSolarize(threshold=0.5)],
-                p=0.2
-            ),
-            v2.ToImage(),  # Convert to tensor image
-            # Convert to float32 and scale to [0, 1]
-            v2.ToDtype(torch.float32, scale=True),
-            v2.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
-        ])
-    else:
-        trasform = v2.Compose([
-            v2.RandomResizedCrop(size=(IMG_HEIGHT, IMG_WIDTH),
-                                 scale=(0.15, 1.0), antialias=True),
-            v2.RandomHorizontalFlip(p=0.8),
-            v2.RandomApply(
-                transforms=[v2.ColorJitter(
-                    brightness=0.4, contrast=0.4, saturation=0.4, hue=0.1)],
-                p=0.5
-            ),
-            v2.RandomGrayscale(p=0.2),
-            v2.RandomApply(
-                transforms=[v2.GaussianBlur(
-                    kernel_size=blur_kernel_size, sigma=(0.1, 2.0))],
-                p=0.3
-            ),
-            v2.RandomApply(
-                transforms=[v2.RandomSolarize(threshold=0.5)],
-                p=0.1
-            ),
-            v2.ToImage(),  # Convert to tensor image
-            # Convert to float32 and scale to [0, 1]
-            v2.ToDtype(torch.float32, scale=True),
-            v2.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
-        ])
+
+    trasform = v2.Compose([
+        v2.RandomResizedCrop(size=(IMG_HEIGHT, IMG_WIDTH),
+                             scale=(0.08, 1.0), antialias=True),
+        v2.RandomHorizontalFlip(p=0.6),
+        v2.RandomApply(
+            transforms=[v2.ColorJitter(
+                brightness=0.8, contrast=0.8, saturation=0.8, hue=0.2)],
+            p=0.8
+        ),
+        v2.RandomGrayscale(p=0.2),
+        v2.RandomApply(
+            transforms=[v2.GaussianBlur(
+                kernel_size=blur_kernel_size, sigma=(0.1, 2.0))],
+            p=0.3
+        ),
+        v2.RandomApply(
+            transforms=[v2.RandomSolarize(threshold=0.5)],
+            p=0.2
+        ),
+        v2.ToImage(),  # Convert to tensor image
+        # Convert to float32 and scale to [0, 1]
+        v2.ToDtype(torch.float32, scale=True),
+        v2.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
+    ])
     return trasform
 
 

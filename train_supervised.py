@@ -222,6 +222,8 @@ def main():
             type=MODEL_TYPE,
             freeze=FREEZE_BACKBONE
         ).to(rank)
+        if rank == 0:
+            summary(model, (1, 3, 96, 96))
 
         # Load fine-tuned weights
         load_checkpoint(FINETUNED_CHECKPOINT, model, rank)
