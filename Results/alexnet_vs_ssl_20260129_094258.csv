@@ -1,0 +1,5 @@
+model,data_percentage,n_samples,best_val_acc,best_val_loss,total_time_min
+AlexNet_Frozen,1.00,20944,0.7930,0.6227,3.47
+AlexNet_Unfrozen,1.00,20944,0.1895,2.2091,1.04
+Contrastive_Unfrozen,1.00,20944,0.8539,0.4531,2.40
+Rotational_Unfrozen,1.00,20944,0.8617,0.4596,3.26

@@ -7,6 +7,7 @@ import numpy as np
 from torch.nn.parallel import DistributedDataParallel as DDP
 from torch.optim.lr_scheduler import ReduceLROnPlateau
 from torch.utils.data import DataLoader, DistributedSampler, Subset
+from torchvision import transforms
 
 
 class ContrastiveDataset(Dataset):
@@ -109,7 +110,7 @@ def get_val_transforms(IMG_HEIGHT, IMG_WIDTH):
     ])
 
 
-def load_dataset(IMG_SIZE, DATA_DIR=None, dataset='cifar-10'):
+def load_dataset(IMG_SIZE, DATA_DIR=None, dataset='cifar-10', preprocess=None):
 
     train_transform = v2.Compose([
         v2.Resize(size=(IMG_SIZE, IMG_SIZE), antialias=True),
@@ -126,6 +127,25 @@ def load_dataset(IMG_SIZE, DATA_DIR=None, dataset='cifar-10'):
     ])
 
     val_transform = get_val_transforms(IMG_SIZE, IMG_SIZE)
+
+    if preprocess == "resnet-18":
+        train_transform = transforms.Compose([
+            transforms.Resize(256),
+            transforms.RandomCrop(224),
+            transforms.RandomHorizontalFlip(),
+            transforms.ToTensor(),
+            transforms.Normalize([0.485, 0.456, 0.406],
+                                 [0.229, 0.224, 0.225])
+        ])
+
+        # Sovrascriviamo val_transform
+        val_transform = transforms.Compose([
+            transforms.Resize(256),
+            transforms.CenterCrop(224),
+            transforms.ToTensor(),
+            transforms.Normalize([0.485, 0.456, 0.406],
+                                 [0.229, 0.224, 0.225])
+        ])
 
     if dataset == 'cifar-10':  # Fixed typo from 'cifrar-10'
         full_data = datasets.CIFAR10(

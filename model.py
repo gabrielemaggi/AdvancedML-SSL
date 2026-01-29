@@ -133,13 +133,15 @@ def load_model(
 
     Examples:
         # Load pretrained contrastive model for linear evaluation
-        model = load_model('contrastive_linear', 'checkpoint.pth', num_classes=10, freeze_backbone=True)
+        model = load_model('contrastive_linear', 'checkpoint.pth',
+                           num_classes=10, freeze_backbone=True)
 
         # Load supervised TinyCNN
         model = load_model('tinycnn', 'best_model.pth', num_classes=100)
 
         # Load ImageNet pretrained AlexNet
-        model = load_model('alexnet_pretrained', num_classes=10, freeze_backbone=True)
+        model = load_model('alexnet_pretrained',
+                           num_classes=10, freeze_backbone=True)
     """
 
     model = None
@@ -199,10 +201,12 @@ def load_model(
     elif model_type == 'tinycnn':
         model = TinyCNN(num_classes=num_classes)
 
-    elif model_type == 'alexnet':
-        model = models.alexnet(weights=None)
-        in_features = model.classifier[1].in_features
-        model.classifier = nn.Sequential(
+    elif model_type == 'resnet-18':
+        model = models.resnet18(weights='IMAGENET1K_V1')
+
+        in_features = model.fc.in_features
+
+        model.fc = nn.Sequential(
             nn.Dropout(p=0.5),
             nn.Linear(in_features, 2048),
             nn.ReLU(),
@@ -210,14 +214,15 @@ def load_model(
             nn.Linear(2048, num_classes)
         )
 
-    elif model_type == 'alexnet_pretrained':
-        model = models.alexnet(weights='IMAGENET1K_V1')
+    elif model_type == 'resnet-18_pretrained':
+        model = models.resnet18(weights='IMAGENET1K_V1')
+
         if freeze_backbone:
-            for param in model.features.parameters():
+            for param in model.parameters():
                 param.requires_grad = False
 
-        in_features = model.classifier[1].in_features
-        model.classifier = nn.Sequential(
+        in_features = model.fc.in_features
+        model.fc = nn.Sequential(
             nn.Dropout(p=0.5),
             nn.Linear(in_features, 2048),
             nn.ReLU(),
@@ -339,7 +344,7 @@ def get_pretrained_tinyalex_model(checkpoint_path, num_classes, freeze=False):
 
 def create_AlexNet(num_classes, pretrained=False, freeze=True):
     """Legacy function - use load_model() instead"""
-    model_type = 'alexnet_pretrained' if pretrained else 'alexnet'
+    model_type = 'resnet-18_pretrained' if pretrained else 'resnet-18'
     return load_model(model_type, None, num_classes, freeze)
 
 
