@@ -159,20 +159,20 @@ def main():
     EPOCHS = 100
     PATIENCE = 10
     LR = 1e-3
-    DATA_PERC = 0.4
+    DATA_PERC = 1.0
     IMG_SIZE = 96
     TRAIN_RATIO = 0.90
-    OUT_FILE = "best_contrastive_IMAGENET-96-FULL-2"
+    OUT_FILE = "best_contrastive_IMAGENET-96-FULL-2-1"
 
     # Resume training settings
-    RESUME_TRAINING = True  # Set to True to resume from checkpoint
+    RESUME_TRAINING = True
     RESUME_CHECKPOINT = "./Models/best_contrastive_IMAGENET-96-FULL.pth"
-    RESUME_OPTIMIZER = False  # Whether to restore optimizer state
-    RESUME_SCHEDULER = False  # Whether to restore scheduler state
+    RESUME_OPTIMIZER = False
+    RESUME_SCHEDULER = False
 
     # Checkpoint saving settings
-    SAVE_FULL_CHECKPOINT = False  # Save optimizer/scheduler state
-    SAVE_INTERVAL = 10  # Save checkpoint every N epochs (0 = disabled)
+    SAVE_FULL_CHECKPOINT = False
+    SAVE_INTERVAL = 10
     # ================================================
 
     # Data preparation

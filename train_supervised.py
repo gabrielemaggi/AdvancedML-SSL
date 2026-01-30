@@ -173,8 +173,8 @@ def main():
     # Output settings
     OUT_FILE = f"finetuned_{MODEL_TYPE}_animal10"
 
-    # Resume fine-tuning settings (optional - loads a previous fine-tuned model)
-    RESUME_FROM_FINETUNED = False  # Set to True to continue from a previous fine-tuning
+    # Resume fine-tuning settings
+    RESUME_FROM_FINETUNED = False
     # Previous fine-tuned checkpoint
     FINETUNED_CHECKPOINT = f"./Models/{OUT_FILE}.pth"
     # ================================================

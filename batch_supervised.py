@@ -446,7 +446,7 @@ def main():
 
         # Find best model
         best_model = max(all_results, key=lambda x: x['best_val_acc'])
-        print(f"\n🏆 Best Model: {best_model['name']} "
+        print(f"\n Best Model: {best_model['name']} "
               f"(Acc: {best_model['best_val_acc']:.4f})")
 
         # Save results and plots

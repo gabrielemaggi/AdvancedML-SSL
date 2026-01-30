@@ -33,7 +33,7 @@ class RotationDataset(Dataset):
         return len(self.base_dataset)
 
     def __getitem__(self, idx):
-        img, _ = self.base_dataset[idx]  # Ignore original label
+        img, _ = self.base_dataset[idx]
 
         if self.transform:
             img = self.transform(img)
@@ -69,7 +69,6 @@ class DownstreamDataset(Dataset):
 
 def get_transforms(IMG_HEIGHT, IMG_WIDTH, rotation=None):
     # Rotation param deprecated
-
     blur_kernel_size = int(IMG_HEIGHT * 0.1)
     if blur_kernel_size % 2 == 0:
         blur_kernel_size += 1
@@ -147,7 +146,7 @@ def load_dataset(IMG_SIZE, DATA_DIR=None, dataset='cifar-10', preprocess=None):
                                  [0.229, 0.224, 0.225])
         ])
 
-    if dataset == 'cifar-10':  # Fixed typo from 'cifrar-10'
+    if dataset == 'cifar-10':
         full_data = datasets.CIFAR10(
             root="../dataset/", train=True, download=True)
     elif dataset == 'custom':

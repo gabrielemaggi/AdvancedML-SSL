@@ -236,7 +236,7 @@ def load_model(
                          "'rotational_linear', 'tinycnn', 'tinyalexnet', "
                          "'alexnet', 'alexnet_pretrained'")
 
-    # Load checkpoint if provided (for models that haven't loaded it yet)
+    # Load checkpoint if provided
     if checkpoint_path and model_type not in ['contrastive_linear', 'rotational_linear']:
         try:
             state_dict = torch.load(checkpoint_path, map_location=device)
