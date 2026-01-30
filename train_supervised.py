@@ -11,7 +11,6 @@ from torch.utils.data import DataLoader, DistributedSampler, Subset
 from tqdm import tqdm
 from torchinfo import summary
 from dataset import *
-from torch.optim.lr_scheduler import ReduceLROnPlateau
 from ddp_utils import (
     setup_ddp, cleanup_ddp, sync_training_metrics, early_stopping_check
 )
@@ -250,9 +249,6 @@ def main():
         filter(lambda p: p.requires_grad, model.parameters()),
         lr=LR
     )
-    scheduler = ReduceLROnPlateau(
-        optimizer, mode='min', factor=0.5, patience=3)
-
     # Initialize training state
     start_epoch = 0
     best_val_loss = float('inf')
@@ -344,8 +340,6 @@ def main():
 
         if should_stop.item():
             break
-
-        scheduler.step(val_loss)
 
     # Final reporting (rank 0 only)
     if rank == 0:

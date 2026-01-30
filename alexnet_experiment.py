@@ -395,6 +395,7 @@ def main():
     DATA_PERCENTAGES = [1.0]
     # ================================================
 
+    """
     # Dataset preparation
     train_dataset_full, val_dataset = load_dataset(
         IMG_SIZE, DATA_DIR, 'custom')
@@ -415,7 +416,7 @@ def main():
         val_dataset, batch_size=BATCH_SIZE_PER_GPU, sampler=val_sampler,
         num_workers=4, pin_memory=True, persistent_workers=True, prefetch_factor=2
     )
-
+    """
     # Define model templates
     model_templates = {
         'resnet-18_Frozen': lambda: create_AlexNet(NUM_CLASSES, pretrained=True, freeze=True),
@@ -432,6 +433,23 @@ def main():
 
     # Run experiments for each model and data percentage
     for model_name, model_fn in model_templates.items():
+        is_resnet18 = 'resnet-18' in model_name
+
+        # Reload dataset with specific transforms for ResNet-18
+        current_train_full, current_val = load_dataset(
+            IMG_SIZE,
+            DATA_DIR,
+            'custom',
+            preprocess="resnet-18" if is_resnet18 else None
+        )
+
+        # Update val_loader for this specific model type
+        val_sampler = DistributedSampler(current_val, shuffle=False)
+        val_loader = DataLoader(
+            current_val, batch_size=BATCH_SIZE_PER_GPU, sampler=val_sampler,
+            num_workers=4, pin_memory=True, persistent_workers=True
+        )
+
         for data_perc in DATA_PERCENTAGES:
             experiment_count += 1
 
@@ -445,14 +463,14 @@ def main():
             if data_perc < 1.0:
                 gen = torch.Generator().manual_seed(7)
                 _, subset_indices = torch.utils.data.random_split(
-                    range(len(train_dataset_full)),
+                    range(len(current_train_full)),
                     [1 - data_perc, data_perc],
                     generator=gen
                 )
                 train_dataset = Subset(
-                    train_dataset_full, subset_indices.indices)
+                    current_train_full, subset_indices.indices)
             else:
-                train_dataset = train_dataset_full
+                train_dataset = current_train_full
 
             if rank == 0:
                 print(f"Training samples: {len(train_dataset)}")
