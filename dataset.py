@@ -24,6 +24,24 @@ class ContrastiveDataset(Dataset):
         return self.transform(img), self.transform(img)
 
 
+class DeepClusteringDataset(torch.utils.data.Dataset):
+    def __init__(self, dataset, transform, indices=None):
+        self.dataset = dataset
+        self.transform = transform
+        self.indices = indices if indices is not None else list(
+            range(len(dataset)))
+
+    def __len__(self):
+        return len(self.indices)
+
+    def __getitem__(self, idx):
+        global_idx = self.indices[idx]
+        img, _ = self.dataset[global_idx]
+        view1 = self.transform(img)
+        view2 = self.transform(img)
+        return (view1, view2), global_idx
+
+
 class RotationDataset(Dataset):
     def __init__(self, base_dataset, transform):
         self.base_dataset = base_dataset

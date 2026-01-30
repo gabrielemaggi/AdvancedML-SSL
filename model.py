@@ -22,6 +22,30 @@ class ContrastiveCNN(nn.Module):
         return self.projector(h)
 
 
+class ClusteringCNN(nn.Module):
+    def __init__(self, num_clusters=10, num_proj_hidden=64):
+        super().__init__()
+        # Use the same backbone as your other SSL models
+        self.backbone = TinyCNN().features
+
+        # The clustering head: usually a linear layer with Softmax
+        # We output num_clusters instead of embedding dimensions
+        self.clustering_head = nn.Sequential(
+            nn.Linear(128, num_proj_hidden),
+            nn.BatchNorm1d(num_proj_hidden),
+            nn.ReLU(inplace=False),
+            nn.Linear(num_proj_hidden, num_clusters)
+        )
+
+    def forward(self, x, return_features=False):
+        features = self.backbone(x)  # e.g., ResNet without final FC
+        features = torch.flatten(features, 1)
+        if return_features:
+            return features
+        logits = self.clustering_head(features)
+        return logits
+
+
 class RotationalCNN(nn.Module):
     def __init__(self, num_proj_hidden=64, out_dim=4):
         super().__init__()
@@ -195,6 +219,20 @@ def load_model(
             )
         else:
             base_model.projector = nn.Linear(input_dim, num_classes)
+        model = base_model
+
+    elif model_type == 'clustering':
+        model = ClusteringCNN(num_clusters=num_classes)
+    elif model_type == 'clustering_linear':
+        # Used if you want to swap the clustering head for a standard classifier later
+        base_model = ClusteringCNN(num_clusters=num_classes)
+        if checkpoint_path:
+            state_dict = torch.load(checkpoint_path, map_location=device)
+            base_model.load_state_dict(state_dict)
+
+        if freeze_backbone:
+            for param in base_model.parameters():
+                param.requires_grad = False
         model = base_model
 
     # ===== Supervised Models =====
@@ -404,7 +442,23 @@ def load_backbone_only(
 
         backbone = model.backbone
         feature_dim = 128
+    elif model_type in ['clustering', 'clustering_linear']:
+        model = ClusteringCNN()
+        if checkpoint_path:
+            state_dict = torch.load(checkpoint_path, map_location=device)
+            new_state_dict = {
+                k.replace("module.", ""): v for k, v in state_dict.items()}
 
+            # If we saved the whole ClusteringCNN, we just want the backbone part
+            backbone_state = {
+                k.replace('backbone.', ''): v
+                for k, v in new_state_dict.items()
+                if k.startswith('backbone.')
+            }
+            model.backbone.load_state_dict(backbone_state)
+
+        backbone = model.backbone
+        feature_dim = 128
     elif model_type == 'tinycnn':
         model = TinyCNN(num_classes=10)
         if checkpoint_path:
