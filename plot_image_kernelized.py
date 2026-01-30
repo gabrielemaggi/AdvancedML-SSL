@@ -55,7 +55,7 @@ def visualize_multi_layer_grid(
     model_configs,
     layer_indices=[0, 2, 4],
     image_indices=[0, 1, 2],
-    img_size=64,
+    img_size=96,
     data_dir='../dataset/animal-10/',
     dataset_type='custom',
     device='cpu',
