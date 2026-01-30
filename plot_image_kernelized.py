@@ -165,8 +165,8 @@ if __name__ == "__main__":
 
     visualize_multi_layer_grid(
         model_configs=configs,
-        layer_indices=[0, 4, 10],
-        image_indices=[350, 30, 150, 89, 240, 96, 1790, 123, 4241],
+        layer_indices=[0, 4, 10, 14],
+        image_indices=[350, 30, 150, 89, 240, 96, 1790, 123, 3777],
         img_size=96,
         device=device
     )
